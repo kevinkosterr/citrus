@@ -26,15 +26,14 @@ struct DocumentConverter: Converter {
         }
         return Self.formats.filter { f in
             if f.ext == ext || (ext == "markdown" && f.id == "md") || (ext == "htm" && f.id == "html") { return false }
-            if ext == "epub" && ExternalTools.shared.pandoc == nil { return false }
             return true
         }
     }
 
     func convert(_ url: URL, to format: Format, progress: @escaping Progress) async throws -> [URL] {
         let out = OutputLocation.url(for: url, ext: format.ext)
-        if url.pathExtension.lowercased() == "epub" {
-            guard let pandoc = ExternalTools.shared.pandoc else { throw ConvertError("EPUB input needs pandoc") }
+        if url.pathExtension.lowercased() == "epub", let pandoc = ExternalTools.shared.pandoc, ["docx", "md", "odt"].contains(format.id) {
+            // pandoc keeps more structure for these; everything else goes through the native reader.
             try await Shell.run(pandoc.path, [url.path, "-o", out.path])
             progress(1)
             return [out]
@@ -52,6 +51,8 @@ enum Documents {
     static func read(_ url: URL) throws -> NSAttributedString {
         let ext = url.pathExtension.lowercased()
         switch ext {
+        case "epub":
+            return try EPUBReader.read(url)
         case "md", "markdown":
             let text = try String(contentsOf: url, encoding: .utf8)
             return try markdownToAttributed(text)
