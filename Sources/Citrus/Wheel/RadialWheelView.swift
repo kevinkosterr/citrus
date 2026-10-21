@@ -35,7 +35,7 @@ struct RadialWheelView: View {
                     let end = Angle(degrees: start.degrees + step)
                     let isOn = model.highlighted == i
                     slice(start: start, end: end, c: c)
-                        .fill(isOn ? Color(model.kind.tint) : Color.primary.opacity(0.001))
+                        .fill(isOn ? Color(model.kind.tint).opacity(0.85) : Color.primary.opacity(0.001))
                         .overlay(slice(start: start, end: end, c: c).stroke(Color.primary.opacity(0.08), lineWidth: 1))
                         .animation(.easeOut(duration: 0.12), value: isOn)
                     let mid = Angle(degrees: start.degrees + step / 2)
@@ -59,7 +59,7 @@ struct RadialWheelView: View {
 
                 // hub
                 Circle()
-                    .fill(Color(model.kind.tint).opacity(0.92))
+                    .fill(Color(model.kind.tint).opacity(0.85))
                     .frame(width: WheelGeometry.innerRadius * 2 - 8, height: WheelGeometry.innerRadius * 2 - 8)
                     .overlay(hub)
             }

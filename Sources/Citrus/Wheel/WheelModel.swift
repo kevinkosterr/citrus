@@ -22,11 +22,11 @@ enum WheelKind: String {
 }
 
 enum CitrusColor {
-    /// Citrus accent that adapts to the system appearance: deeper in light mode, brighter in dark mode so it stays legible on the material ring.
+    /// Muted citrus accent that adapts to the system appearance: deeper in light mode, lighter in dark mode so it stays legible on the material ring. Kept low in saturation so it reads as a tint rather than a highlighter.
     static let accent = NSColor(name: "CitrusAccent") { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(red: 0.64, green: 0.36, blue: 0.78, alpha: 1)
-            : NSColor(red: 0.47, green: 0.18, blue: 0.60, alpha: 1)
+            ? NSColor(red: 0.56, green: 0.42, blue: 0.66, alpha: 1)
+            : NSColor(red: 0.45, green: 0.30, blue: 0.55, alpha: 1)
     }
 }
 

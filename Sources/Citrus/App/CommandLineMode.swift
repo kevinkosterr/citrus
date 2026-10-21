@@ -62,6 +62,16 @@ enum CommandLineMode {
                 }
             }
             return false
+        case "--demo-hud":
+            // Launch normally, then show the job toast with sample rows for screenshots.
+            let snap = args.count > 1 ? URL(fileURLWithPath: args[1]) : nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                if let a = ProcessInfo.processInfo.environment["CITRUS_APPEARANCE"] {
+                    NSApp.appearance = NSAppearance(named: a == "light" ? .aqua : .darkAqua)
+                }
+                JobCenter.shared.demo(snapshot: snap)
+            }
+            return false
         default:
             return false
         }
@@ -75,5 +85,6 @@ enum CommandLineMode {
       Citrus --convert <fmt> <file>…   e.g. --convert png photo.heic
       Citrus --tool <id> <file>…       e.g. --tool compress clip.mp4
       Citrus --demo <file> [convert|tools|actions] [snapshot.png]   show a wheel on screen (for screenshots)
+      Citrus --demo-hud [snapshot.png]   show the job toast with sample rows (for screenshots)
     """
 }
