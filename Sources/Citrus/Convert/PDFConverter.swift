@@ -1,0 +1,109 @@
+import AppKit
+import PDFKit
+import UniformTypeIdentifiers
+
+struct PDFConverter: Converter {
+    var kinds: Set<FileKind> { [.pdf] }
+
+    static let formats: [Format] = [
+        Format(id: "docx", title: "DOCX", ext: "docx", symbol: "doc.text"),
+        Format(id: "jpg", title: "JPG", ext: "jpg", symbol: "photo", subtitle: "300 DPI"),
+        Format(id: "png", title: "PNG", ext: "png", symbol: "photo.on.rectangle", subtitle: "300 DPI"),
+        Format(id: "txt", title: "TXT", ext: "txt", symbol: "text.alignleft"),
+        Format(id: "md", title: "Markdown", ext: "md", symbol: "number"),
+        Format(id: "rtf", title: "RTF", ext: "rtf", symbol: "doc.richtext"),
+        Format(id: "html", title: "HTML", ext: "html", symbol: "chevron.left.forwardslash.chevron.right"),
+        Format(id: "epub", title: "EPUB", ext: "epub", symbol: "book"),
+    ]
+
+    func targets(for url: URL) -> [Format] { Self.formats }
+
+    func convert(_ url: URL, to format: Format, progress: @escaping Progress) async throws -> [URL] {
+        guard let doc = PDFDocument(url: url) else { throw ConvertError("Could not open PDF") }
+        if doc.isLocked { throw ConvertError("PDF is password protected") }
+        switch format.id {
+        case "jpg", "png":
+            return try PDFTools.rasterise(doc, source: url, ext: format.ext, dpi: 300, progress: progress)
+        case "txt":
+            let out = OutputLocation.url(for: url, ext: "txt")
+            try text(of: doc, progress: progress).write(to: out, atomically: true, encoding: .utf8)
+            return [out]
+        case "md":
+            let out = OutputLocation.url(for: url, ext: "md")
+            var md = "# \(url.deletingPathExtension().lastPathComponent)\n\n"
+            for i in 0..<doc.pageCount {
+                md += "## Page \(i + 1)\n\n" + (doc.page(at: i)?.string ?? "") + "\n\n"
+                progress(Double(i) / Double(doc.pageCount))
+            }
+            try md.write(to: out, atomically: true, encoding: .utf8)
+            return [out]
+        default:
+            let attr = attributed(doc, progress: progress)
+            let out = OutputLocation.url(for: url, ext: format.ext)
+            try Documents.write(attr, to: out, formatID: format.id, title: url.deletingPathExtension().lastPathComponent)
+            return [out]
+        }
+    }
+
+    private func text(of doc: PDFDocument, progress: Progress) -> String {
+        var s = ""
+        for i in 0..<doc.pageCount {
+            s += (doc.page(at: i)?.string ?? "") + "\n\n"
+            progress(Double(i) / Double(doc.pageCount))
+        }
+        return s
+    }
+
+    private func attributed(_ doc: PDFDocument, progress: Progress) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        for i in 0..<doc.pageCount {
+            if let a = doc.page(at: i)?.attributedString {
+                result.append(a)
+            } else if let s = doc.page(at: i)?.string {
+                result.append(NSAttributedString(string: s))
+            }
+            if i < doc.pageCount - 1 { result.append(NSAttributedString(string: "\n\u{0C}\n")) }
+            progress(Double(i) / Double(doc.pageCount))
+        }
+        return result
+    }
+}
+
+enum PDFTools {
+    static func rasterise(_ doc: PDFDocument, source: URL, ext: String, dpi: CGFloat, progress: Progress) throws -> [URL] {
+        let type: UTType = ext == "jpg" ? .jpeg : .png
+        let multi = doc.pageCount > 1
+        let dir = multi ? OutputLocation.uniqueFolder(for: source, suffix: " pages") : source.deletingLastPathComponent()
+        var outs: [URL] = []
+        let base = source.deletingPathExtension().lastPathComponent
+        for i in 0..<doc.pageCount {
+            guard let page = doc.page(at: i) else { continue }
+            let img = try render(page, dpi: dpi)
+            let out = multi ? dir.appendingPathComponent(String(format: "%@-%03d.%@", base, i + 1, ext)) : OutputLocation.url(for: source, ext: ext)
+            try ImageIO.write(img, to: out, type: type, quality: Preferences.shared.imageQuality)
+            outs.append(out)
+            progress(Double(i + 1) / Double(doc.pageCount))
+        }
+        return multi ? [dir] : outs
+    }
+
+    static func render(_ page: PDFPage, dpi: CGFloat) throws -> CGImage {
+        let bounds = page.bounds(for: .mediaBox)
+        let scale = dpi / 72
+        let size = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+        return try ImageIO.transform(CGImage.placeholder, size: size) { ctx, rect in
+            ctx.setFillColor(.white)
+            ctx.fill(rect)
+            ctx.scaleBy(x: scale, y: scale)
+            page.draw(with: .mediaBox, to: ctx)
+        }
+    }
+}
+
+extension CGImage {
+    /// 1×1 stand-in used when a transform only needs a canvas size.
+    static let placeholder: CGImage = {
+        let ctx = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        return ctx.makeImage()!
+    }()
+}
