@@ -1,0 +1,97 @@
+import SwiftUI
+import Combine
+
+final class WheelViewModel: ObservableObject {
+    @Published var items: [WheelItem] = []
+    @Published var kind: WheelKind = .convert
+    @Published var highlighted: Int?
+    @Published var urls: [URL] = []
+
+    func load(_ spec: WheelSpec) {
+        items = spec.items
+        kind = spec.kind
+        urls = spec.urls
+        highlighted = nil
+    }
+}
+
+struct RadialWheelView: View {
+    @ObservedObject var model: WheelViewModel
+
+    var body: some View {
+        GeometryReader { geo in
+            let c = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
+            let n = max(model.items.count, 1)
+            let step = 360.0 / Double(n)
+            ZStack {
+                // backdrop ring
+                Circle()
+                    .fill(.ultraThinMaterial)
+                    .frame(width: WheelGeometry.outerRadius * 2, height: WheelGeometry.outerRadius * 2)
+                    .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
+
+                ForEach(Array(model.items.enumerated()), id: \.element.id) { i, item in
+                    let start = Angle(degrees: -90 - step / 2 + Double(i) * step)
+                    let end = Angle(degrees: start.degrees + step)
+                    let isOn = model.highlighted == i
+                    slice(start: start, end: end, c: c)
+                        .fill(isOn ? Color(model.kind.tint) : Color.primary.opacity(0.001))
+                        .overlay(slice(start: start, end: end, c: c).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                        .animation(.easeOut(duration: 0.12), value: isOn)
+                    let mid = Angle(degrees: start.degrees + step / 2)
+                    let r = (WheelGeometry.innerRadius + WheelGeometry.outerRadius) / 2
+                    let pos = CGPoint(x: c.x + cos(mid.radians) * r, y: c.y + sin(mid.radians) * r)
+                    VStack(spacing: 3) {
+                        Image(systemName: item.symbol)
+                            .font(.system(size: 20, weight: .medium))
+                        Text(item.title)
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        if let s = item.subtitle {
+                            Text(s).font(.system(size: 9)).opacity(0.7)
+                        }
+                    }
+                    .foregroundStyle(isOn ? Color.white : (item.disabledReason == nil ? Color.primary : Color.secondary.opacity(0.5)))
+                    .multilineTextAlignment(.center)
+                    .frame(width: 84)
+                    .position(pos)
+                    .allowsHitTesting(false)
+                }
+
+                // hub
+                Circle()
+                    .fill(Color(model.kind.tint).opacity(0.92))
+                    .frame(width: WheelGeometry.innerRadius * 2 - 8, height: WheelGeometry.innerRadius * 2 - 8)
+                    .overlay(hub)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private var hub: some View {
+        VStack(spacing: 2) {
+            if let first = model.urls.first {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: first.path))
+                    .resizable().frame(width: 36, height: 36)
+                Text(model.urls.count > 1 ? "\(model.urls.count) items" : first.lastPathComponent)
+                    .font(.system(size: 10, weight: .medium))
+                    .lineLimit(1).truncationMode(.middle)
+                    .frame(width: 100)
+            }
+            Text(model.kind.title.uppercased())
+                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .tracking(1.5)
+                .opacity(0.8)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 6)
+    }
+
+    private func slice(start: Angle, end: Angle, c: CGPoint) -> Path {
+        var p = Path()
+        p.addArc(center: c, radius: WheelGeometry.outerRadius - 2, startAngle: start, endAngle: end, clockwise: false)
+        p.addArc(center: c, radius: WheelGeometry.innerRadius, startAngle: end, endAngle: start, clockwise: true)
+        p.closeSubpath()
+        return p
+    }
+}
