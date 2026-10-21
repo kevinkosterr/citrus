@@ -14,6 +14,10 @@ final class WheelController {
             self?.show(kind: kind, urls: urls, at: point)
         }
         DragMonitor.shared.onDragEnded = { [weak self] in
+            // Some modifier keys leave the source's operation mask empty (⌃ narrows it to .link,
+            // which Finder never offers), so AppKit refuses the drop and performDragOperation is
+            // never called. The monitor saw the mouse go up, so pick the slice ourselves.
+            self?.panel?.pickUnderCursorIfVisible()
             self?.dismiss()
         }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
@@ -76,8 +80,14 @@ final class WheelPanel: NSPanel {
 
     func demoHighlight(_ i: Int) { model.highlighted = i }
 
+    func pickUnderCursorIfVisible() {
+        guard isVisible else { return }
+        dropView.pickUnderCursor()
+    }
+
     func present(spec: WheelSpec, at point: NSPoint, onPick: @escaping (WheelItem) -> Void) {
         model.load(spec)
+        dropView.reset()
         dropView.onPick = onPick
         let s = WheelPanel.size
         var origin = NSPoint(x: point.x - s / 2, y: point.y - s / 2)

@@ -4,6 +4,11 @@ import AppKit
 final class WheelDropView: NSView {
     private let model: WheelViewModel
     var onPick: ((WheelItem) -> Void)?
+    /// Set once a drop (or the drag monitor's fallback) has been handled for this presentation,
+    /// so the two paths never run the same slice twice.
+    private(set) var didHandleDrop = false
+
+    func reset() { didHandleDrop = false }
 
     init(frame: NSRect, model: WheelViewModel) {
         self.model = model
@@ -22,18 +27,31 @@ final class WheelDropView: NSView {
         let p = convert(sender.draggingLocation, from: nil)
         model.highlighted = sliceIndex(at: p)
         guard model.highlighted != nil else { return [] }
-        // Answer with an operation the source allows. Holding ⌘ makes AppKit narrow the source's
-        // mask to .move, so always answering .copy got the drop rejected on the Tools wheel.
+        // Answer with an operation the source allows. Modifier keys make AppKit narrow the
+        // source's mask (⌘ to .generic/.move, ⌃ to .link), so always answering .copy got the
+        // drop rejected on the Tools wheel.
         let allowed = sender.draggingSourceOperationMask
         for op: NSDragOperation in [.copy, .generic, .move, .link] where allowed.contains(op) { return op }
-        return allowed.isEmpty ? [] : NSDragOperation(rawValue: 1 << allowed.rawValue.trailingZeroBitCount)
+        if !allowed.isEmpty { return NSDragOperation(rawValue: 1 << allowed.rawValue.trailingZeroBitCount) }
+        // Nothing left in the mask (Finder offers no .link, so holding ⌃ empties it). AppKit will
+        // refuse the drop, but WheelController picks the slice under the cursor itself when the
+        // drag monitor sees the mouse go up, so the drop still lands.
+        return .generic
     }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { true }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        let p = convert(sender.draggingLocation, from: nil)
+        if didHandleDrop { return true }
+        return pick(at: convert(sender.draggingLocation, from: nil))
+    }
+
+    /// Picks the slice under a point in this view's coordinates. Returns true when an item ran.
+    /// Called from AppKit's drop and from WheelController when the drag ends without one.
+    @discardableResult
+    func pick(at p: NSPoint) -> Bool {
         guard let i = sliceIndex(at: p), i < model.items.count else { return false }
+        didHandleDrop = true
         let item = model.items[i]
         if let reason = item.disabledReason {
             JobCenter.shared.notice(title: item.title, message: reason)
@@ -41,6 +59,13 @@ final class WheelDropView: NSView {
         }
         onPick?(item)
         return true
+    }
+
+    /// Picks the slice under the current mouse location, unless a drop was already handled.
+    func pickUnderCursor() {
+        guard !didHandleDrop, let window else { return }
+        let p = convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
+        pick(at: p)
     }
 
     /// Geometry shared with RadialWheelView: slice 0 is centred at 12 o'clock, going clockwise.

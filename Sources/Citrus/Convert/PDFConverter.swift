@@ -7,6 +7,8 @@ struct PDFConverter: Converter {
 
     static let formats: [Format] = [
         Format(id: "docx", title: "DOCX", ext: "docx", symbol: "doc.text"),
+        Format(id: "pptx", title: "PPTX", ext: "pptx", symbol: "rectangle.on.rectangle", subtitle: "page per slide"),
+        Format(id: "xlsx", title: "XLSX", ext: "xlsx", symbol: "tablecells", subtitle: "text rows"),
         Format(id: "jpg", title: "JPG", ext: "jpg", symbol: "photo", subtitle: "300 DPI"),
         Format(id: "png", title: "PNG", ext: "png", symbol: "photo.on.rectangle", subtitle: "300 DPI"),
         Format(id: "txt", title: "TXT", ext: "txt", symbol: "text.alignleft"),
@@ -24,6 +26,21 @@ struct PDFConverter: Converter {
         switch format.id {
         case "jpg", "png":
             return try PDFTools.rasterise(doc, source: url, ext: format.ext, dpi: 300, progress: progress)
+        case "pptx":
+            let out = OutputLocation.url(for: url, ext: "pptx")
+            var images: [CGImage] = []
+            for i in 0..<doc.pageCount {
+                guard let page = doc.page(at: i) else { continue }
+                images.append(try PDFTools.render(page, dpi: 150))
+                progress(Double(i + 1) / Double(doc.pageCount) * 0.7)
+            }
+            let size = doc.page(at: 0)?.bounds(for: .mediaBox).size ?? CGSize(width: 720, height: 540)
+            try PPTXWriter.write(slides: images, pageSize: size, to: out) { progress(0.7 + $0 * 0.3) }
+            return [out]
+        case "xlsx":
+            let out = OutputLocation.url(for: url, ext: "xlsx")
+            try XLSX.write(PDFTools.rows(of: doc, progress: progress), to: out)
+            return [out]
         case "txt":
             let out = OutputLocation.url(for: url, ext: "txt")
             try text(of: doc, progress: progress).write(to: out, atomically: true, encoding: .utf8)
@@ -70,6 +87,23 @@ struct PDFConverter: Converter {
 }
 
 enum PDFTools {
+    /// Turns the text of every page into spreadsheet rows: one row per line, cells split on
+    /// tabs or runs of two or more spaces. Good enough for simple tabular reports.
+    static func rows(of doc: PDFDocument, progress: Progress) -> Table.Rows {
+        var rows: Table.Rows = []
+        for i in 0..<doc.pageCount {
+            for line in (doc.page(at: i)?.string ?? "").components(separatedBy: .newlines) {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                guard !trimmed.isEmpty else { continue }
+                let cells = trimmed.components(separatedBy: "\t").flatMap { $0.components(separatedBy: "  ") }
+                    .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                rows.append(cells)
+            }
+            progress(Double(i + 1) / Double(doc.pageCount))
+        }
+        return rows
+    }
+
     static func rasterise(_ doc: PDFDocument, source: URL, ext: String, dpi: CGFloat, progress: Progress) throws -> [URL] {
         let type: UTType = ext == "jpg" ? .jpeg : .png
         let multi = doc.pageCount > 1
