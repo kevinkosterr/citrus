@@ -34,8 +34,9 @@ struct CitrusApp: App {
             Image(systemName: "circle.hexagongrid.circle")
         }
 
+
         Settings {
-            SettingsView()
+            SettingsView().tint(Color(CitrusColor.accent))
         }
     }
 }

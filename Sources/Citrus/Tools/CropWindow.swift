@@ -80,6 +80,7 @@ struct CropView: View {
         }
         .padding(16)
         .frame(minWidth: 520, minHeight: 440)
+        .tint(Color(CitrusColor.accent))
     }
 
     private func fitRect(in size: CGSize) -> CGRect {

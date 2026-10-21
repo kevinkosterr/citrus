@@ -78,10 +78,13 @@ struct RadialWheelView: View {
                     .lineLimit(1).truncationMode(.middle)
                     .frame(width: 100)
             }
-            Text(model.kind.title.uppercased())
-                .font(.system(size: 9, weight: .bold, design: .rounded))
-                .tracking(1.5)
-                .opacity(0.8)
+            HStack(spacing: 3) {
+                Image(systemName: model.kind.symbol).font(.system(size: 8, weight: .bold))
+                Text(model.kind.title.uppercased())
+                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                    .tracking(1.5)
+            }
+            .opacity(0.85)
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 6)

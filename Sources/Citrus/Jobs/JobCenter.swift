@@ -117,6 +117,7 @@ struct HUDView: View {
         .padding(12)
         .frame(width: 320)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .tint(Color(CitrusColor.accent))
         .overlay(alignment: .topTrailing) {
             Button { center.dismissAll() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                 .buttonStyle(.plain).padding(6)

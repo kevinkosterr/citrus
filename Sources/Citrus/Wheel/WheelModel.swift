@@ -10,12 +10,23 @@ enum WheelKind: String {
         case .actions: return "Actions"
         }
     }
-    var tint: NSColor {
+    /// The wheels are told apart by their hub label, not by colour: the accent is always citrus.
+    var tint: NSColor { CitrusColor.accent }
+    var symbol: String {
         switch self {
-        case .convert: return NSColor(red: 0.55, green: 0.27, blue: 0.68, alpha: 1)   // citrus
-        case .tools: return NSColor(red: 0.20, green: 0.52, blue: 0.62, alpha: 1)     // teal
-        case .actions: return NSColor(red: 0.85, green: 0.45, blue: 0.25, alpha: 1)   // amber
+        case .convert: return "arrow.triangle.2.circlepath"
+        case .tools: return "wrench.and.screwdriver"
+        case .actions: return "bolt"
         }
+    }
+}
+
+enum CitrusColor {
+    /// Citrus accent that adapts to the system appearance: deeper in light mode, brighter in dark mode so it stays legible on the material ring.
+    static let accent = NSColor(name: "CitrusAccent") { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(red: 0.64, green: 0.36, blue: 0.78, alpha: 1)
+            : NSColor(red: 0.47, green: 0.18, blue: 0.60, alpha: 1)
     }
 }
 

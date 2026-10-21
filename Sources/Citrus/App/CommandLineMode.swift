@@ -47,6 +47,9 @@ enum CommandLineMode {
             let url = URL(fileURLWithPath: args[1])
             let kind = WheelKind(rawValue: args.count > 2 ? args[2] : "convert") ?? .convert
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                if let a = ProcessInfo.processInfo.environment["CITRUS_APPEARANCE"] {
+                    NSApp.appearance = NSAppearance(named: a == "light" ? .aqua : .darkAqua)
+                }
                 let screen = NSScreen.main!.frame
                 WheelController.shared.show(kind: kind, urls: [url], at: NSPoint(x: screen.midX, y: screen.midY))
                 WheelController.shared.highlightForDemo(0)

@@ -58,6 +58,7 @@ struct TrimView: View {
         }
         .padding(20)
         .frame(width: 380)
+        .tint(Color(CitrusColor.accent))
     }
 
     private func fmt(_ t: Double) -> String {
