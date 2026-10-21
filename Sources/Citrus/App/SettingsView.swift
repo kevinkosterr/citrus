@@ -49,6 +49,11 @@ struct SettingsView: View {
             Picker("Actions wheel", selection: $prefs.actionsModifier) { modifierOptions }
             Text("Start dragging a file, tap the key, then drop on a slice. The wheel stays open after you let go of the key. Press Escape or drop in the middle to cancel.")
                 .font(.footnote).foregroundStyle(.secondary)
+            Picker("Open wheel from the keyboard", selection: $prefs.hotKey) {
+                ForEach(HotKeyChoice.allCases) { Text($0.displayName).tag($0) }
+            }
+            Text("Select files in Finder and press the key: the Convert wheel opens under the cursor. Hold the Tools or Actions key to switch wheels, use the arrow keys to choose, Return to apply and Escape to cancel.")
+                .font(.footnote).foregroundStyle(.secondary)
             if prefs.usesControlWheel {
                 Toggle("Let ⌃ be held before the drag starts", isOn: $prefs.controlDragTap)
                     .onChange(of: prefs.controlDragTap) { _, on in

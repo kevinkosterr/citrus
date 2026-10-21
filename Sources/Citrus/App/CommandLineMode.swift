@@ -51,8 +51,14 @@ enum CommandLineMode {
                     NSApp.appearance = NSAppearance(named: a == "light" ? .aqua : .darkAqua)
                 }
                 let screen = NSScreen.main!.frame
-                WheelController.shared.show(kind: kind, urls: [url], at: NSPoint(x: screen.midX, y: screen.midY))
-                WheelController.shared.highlightForDemo(0)
+                let keyboard = ProcessInfo.processInfo.environment["CITRUS_DEMO_KEYS"] != nil
+                WheelController.shared.show(kind: kind, urls: [url], at: NSPoint(x: screen.midX, y: screen.midY), keyboard: keyboard)
+                if keyboard {
+                    // Walk the wheel with synthetic key presses: → → then ⇥ to the next wheel, then →.
+                    for code: UInt16 in [124, 124, 48, 124] { WheelController.shared.sendKeyForDemo(code) }
+                } else {
+                    WheelController.shared.highlightForDemo(0)
+                }
                 if args.count > 3 {
                     let snap = URL(fileURLWithPath: args[3])
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {

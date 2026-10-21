@@ -8,6 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ExternalTools.shared.scan()
         WheelController.shared.install()
         DragMonitor.shared.start()
+        HotKey.shared.onPress = { WheelController.shared.showForKeyboard() }
+        HotKey.shared.apply(Preferences.shared.hotKey)
         ControlDragTap.shared.sync()
         if Bundle.main.bundleIdentifier != nil {
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }

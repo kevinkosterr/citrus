@@ -26,14 +26,27 @@ final class WheelController {
         }
     }
 
-    func show(kind: WheelKind, urls: [URL], at point: NSPoint) {
+    func show(kind: WheelKind, urls: [URL], at point: NSPoint, keyboard: Bool = false) {
         NSLog("Wheel: showing %@ for %d item(s)", String(describing: kind), urls.count)
         let spec = WheelBuilder.build(kind: kind, urls: urls)
         if panel == nil { panel = WheelPanel() }
-        panel?.present(spec: spec, at: point) { [weak self] item in
+        panel?.present(spec: spec, at: point, keyboard: keyboard) { [weak self] item in
             self?.dismiss()
             JobCenter.shared.run(title: item.title, urls: urls, work: item.perform)
         }
+        panel?.onSwitch = { [weak self] newKind in
+            self?.show(kind: newKind, urls: urls, at: point, keyboard: keyboard)
+        }
+    }
+
+    /// Opens the Convert wheel for the files selected in Finder, driven by the keyboard.
+    func showForKeyboard() {
+        let urls = FinderSelection.urls()
+        guard !urls.isEmpty else {
+            JobCenter.shared.notice(title: "Nothing selected", message: "Select one or more files in Finder, then press the key again.")
+            return
+        }
+        show(kind: .convert, urls: urls, at: NSEvent.mouseLocation, keyboard: true)
     }
 
     func dismiss() {
@@ -41,6 +54,14 @@ final class WheelController {
     }
 
     func highlightForDemo(_ i: Int) { panel?.demoHighlight(i) }
+
+    /// Feeds one key press to the wheel as if typed (used by `--demo` with CITRUS_DEMO_KEYS).
+    func sendKeyForDemo(_ keyCode: UInt16) {
+        guard let panel, let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: keyCode) else { return }
+        panel.keyDown(with: e)
+    }
+
+    var demoHighlighted: Int? { panel?.model.highlighted }
 
     /// Renders the wheel's own content view to a PNG (no screen-recording permission needed).
     func snapshot(to url: URL) {
@@ -51,9 +72,12 @@ final class WheelController {
 }
 
 final class WheelPanel: NSPanel {
-    private let model = WheelViewModel()
+    let model = WheelViewModel()
     private var dropView: WheelDropView!
     static let size: CGFloat = 400
+    private var onPick: ((WheelItem) -> Void)?
+    /// Called when the user holds another wheel's modifier while the wheel is keyboard-driven.
+    var onSwitch: ((WheelKind) -> Void)?
 
     init() {
         let s = WheelPanel.size
@@ -86,8 +110,10 @@ final class WheelPanel: NSPanel {
         dropView.pickUnderCursor()
     }
 
-    func present(spec: WheelSpec, at point: NSPoint, onPick: @escaping (WheelItem) -> Void) {
+    func present(spec: WheelSpec, at point: NSPoint, keyboard: Bool = false, onPick: @escaping (WheelItem) -> Void) {
         model.load(spec)
+        model.keyboardMode = keyboard
+        self.onPick = onPick
         dropView.reset()
         dropView.onPick = onPick
         let s = WheelPanel.size
@@ -98,6 +124,47 @@ final class WheelPanel: NSPanel {
             origin.y = min(max(origin.y, f.minY), f.maxY - s)
         }
         setFrameOrigin(origin)
-        orderFrontRegardless()
+        if keyboard {
+            model.highlighted = model.items.firstIndex { $0.disabledReason == nil } ?? 0
+            makeKeyAndOrderFront(nil)
+        } else {
+            orderFrontRegardless()
+        }
+    }
+
+    // MARK: Keyboard driving
+
+    override func keyDown(with event: NSEvent) {
+        guard model.keyboardMode else { return super.keyDown(with: event) }
+        let n = model.items.count
+        switch event.keyCode {
+        case 123, 126: step(-1)                       // ← ↑
+        case 124, 125: step(+1)                       // → ↓
+        case 36, 76:                                  // Return, Enter
+            guard let i = model.highlighted, i < n else { return }
+            let item = model.items[i]
+            if let reason = item.disabledReason { JobCenter.shared.notice(title: item.title, message: reason); return }
+            onPick?(item)
+        case 53: orderOut(nil)                        // Escape
+        case 48: onSwitch?(nextKind(forward: !event.modifierFlags.contains(.shift)))   // Tab cycles wheels
+        default: super.keyDown(with: event)
+        }
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        guard model.keyboardMode, let kind = Preferences.shared.wheelKind(for: event.modifierFlags), kind != model.kind else { return super.flagsChanged(with: event) }
+        onSwitch?(kind)
+    }
+
+    private func step(_ delta: Int) {
+        let n = model.items.count
+        guard n > 0 else { return }
+        model.highlighted = ((model.highlighted ?? 0) + delta + n) % n
+    }
+
+    private func nextKind(forward: Bool) -> WheelKind {
+        let all: [WheelKind] = [.convert, .tools, .actions]
+        let i = all.firstIndex(of: model.kind) ?? 0
+        return all[(i + (forward ? 1 : all.count - 1)) % all.count]
     }
 }

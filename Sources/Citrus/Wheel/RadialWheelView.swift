@@ -6,6 +6,7 @@ final class WheelViewModel: ObservableObject {
     @Published var kind: WheelKind = .convert
     @Published var highlighted: Int?
     @Published var urls: [URL] = []
+    @Published var keyboardMode = false
 
     func load(_ spec: WheelSpec) {
         items = spec.items
@@ -85,6 +86,11 @@ struct RadialWheelView: View {
                     .tracking(1.5)
             }
             .opacity(0.85)
+            if model.keyboardMode {
+                Text("← → choose · ⏎ apply")
+                    .font(.system(size: 8, weight: .medium))
+                    .opacity(0.7)
+            }
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 6)

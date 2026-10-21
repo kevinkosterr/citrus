@@ -37,6 +37,7 @@ final class Preferences: ObservableObject {
     @Published var actionsModifier: ModifierChoice { didSet { d.set(actionsModifier.rawValue, forKey: "actionsModifier"); Task { @MainActor in ControlDragTap.shared.sync() } } }
     /// Hold back a ⌃ mouse-down until it is clearly a click or a drag (needs Accessibility).
     @Published var controlDragTap: Bool { didSet { d.set(controlDragTap, forKey: "controlDragTap"); Task { @MainActor in ControlDragTap.shared.sync() } } }
+    @Published var hotKey: HotKeyChoice { didSet { d.set(hotKey.rawValue, forKey: "hotKey"); Task { @MainActor in HotKey.shared.apply(hotKey) } } }
     @Published var outputMode: OutputMode { didSet { d.set(outputMode.rawValue, forKey: "outputMode") } }
     @Published var outputFolder: String { didSet { d.set(outputFolder, forKey: "outputFolder") } }
     @Published var ffmpegPath: String { didSet { d.set(ffmpegPath, forKey: "ffmpegPath"); ExternalTools.shared.scan() } }
@@ -55,6 +56,7 @@ final class Preferences: ObservableObject {
         toolsModifier = ModifierChoice(rawValue: d.string(forKey: "toolsModifier") ?? "") ?? .command
         actionsModifier = ModifierChoice(rawValue: d.string(forKey: "actionsModifier") ?? "") ?? .control
         controlDragTap = d.bool(forKey: "controlDragTap")
+        hotKey = HotKeyChoice(rawValue: d.string(forKey: "hotKey") ?? "") ?? .controlReturn
         outputMode = OutputMode(rawValue: d.string(forKey: "outputMode") ?? "") ?? .besideOriginal
         outputFolder = d.string(forKey: "outputFolder") ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first!.path
         ffmpegPath = d.string(forKey: "ffmpegPath") ?? ""
