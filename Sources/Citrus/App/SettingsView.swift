@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject private var tools = ExternalTools.shared
+    @ObservedObject private var controlTap = ControlDragTap.shared
 
     var body: some View {
         TabView {
@@ -48,8 +49,25 @@ struct SettingsView: View {
             Picker("Actions wheel", selection: $prefs.actionsModifier) { modifierOptions }
             Text("Start dragging a file, tap the key, then drop on a slice. The wheel stays open after you let go of the key. Press Escape or drop in the middle to cancel.")
                 .font(.footnote).foregroundStyle(.secondary)
+            if prefs.usesControlWheel {
+                Toggle("Let ⌃ be held before the drag starts", isOn: $prefs.controlDragTap)
+                    .onChange(of: prefs.controlDragTap) { _, on in
+                        if on, !ControlDragTap.isTrusted { ControlDragTap.requestTrust() }
+                    }
+                Text(controlDragFootnote).font(.footnote).foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
+    }
+
+    private var controlDragFootnote: String {
+        if !prefs.controlDragTap {
+            return "Off: ⌃ pressed before the click opens the context menu, so press ⌃ once the drag is under way. On: Citrus waits to see whether a ⌃ press becomes a drag. Needs Accessibility access."
+        }
+        if controlTap.isRunning {
+            return "On. ⌃-click still opens the context menu, on release."
+        }
+        return "Waiting for Accessibility access: System Settings › Privacy & Security › Accessibility › Citrus."
     }
 
     private var modifierOptions: some View {

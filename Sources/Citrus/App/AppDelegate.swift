@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ExternalTools.shared.scan()
         WheelController.shared.install()
         DragMonitor.shared.start()
+        ControlDragTap.shared.sync()
         if Bundle.main.bundleIdentifier != nil {
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         }

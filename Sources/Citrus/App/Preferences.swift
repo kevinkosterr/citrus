@@ -32,9 +32,11 @@ final class Preferences: ObservableObject {
     static let shared = Preferences()
     private let d = UserDefaults.standard
 
-    @Published var convertModifier: ModifierChoice { didSet { d.set(convertModifier.rawValue, forKey: "convertModifier") } }
-    @Published var toolsModifier: ModifierChoice { didSet { d.set(toolsModifier.rawValue, forKey: "toolsModifier") } }
-    @Published var actionsModifier: ModifierChoice { didSet { d.set(actionsModifier.rawValue, forKey: "actionsModifier") } }
+    @Published var convertModifier: ModifierChoice { didSet { d.set(convertModifier.rawValue, forKey: "convertModifier"); Task { @MainActor in ControlDragTap.shared.sync() } } }
+    @Published var toolsModifier: ModifierChoice { didSet { d.set(toolsModifier.rawValue, forKey: "toolsModifier"); Task { @MainActor in ControlDragTap.shared.sync() } } }
+    @Published var actionsModifier: ModifierChoice { didSet { d.set(actionsModifier.rawValue, forKey: "actionsModifier"); Task { @MainActor in ControlDragTap.shared.sync() } } }
+    /// Hold back a ⌃ mouse-down until it is clearly a click or a drag (needs Accessibility).
+    @Published var controlDragTap: Bool { didSet { d.set(controlDragTap, forKey: "controlDragTap"); Task { @MainActor in ControlDragTap.shared.sync() } } }
     @Published var outputMode: OutputMode { didSet { d.set(outputMode.rawValue, forKey: "outputMode") } }
     @Published var outputFolder: String { didSet { d.set(outputFolder, forKey: "outputFolder") } }
     @Published var ffmpegPath: String { didSet { d.set(ffmpegPath, forKey: "ffmpegPath"); ExternalTools.shared.scan() } }
@@ -52,12 +54,16 @@ final class Preferences: ObservableObject {
         convertModifier = ModifierChoice(rawValue: d.string(forKey: "convertModifier") ?? "") ?? .shift
         toolsModifier = ModifierChoice(rawValue: d.string(forKey: "toolsModifier") ?? "") ?? .command
         actionsModifier = ModifierChoice(rawValue: d.string(forKey: "actionsModifier") ?? "") ?? .control
+        controlDragTap = d.bool(forKey: "controlDragTap")
         outputMode = OutputMode(rawValue: d.string(forKey: "outputMode") ?? "") ?? .besideOriginal
         outputFolder = d.string(forKey: "outputFolder") ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first!.path
         ffmpegPath = d.string(forKey: "ffmpegPath") ?? ""
         imageQuality = d.object(forKey: "imageQuality") as? Double ?? 0.85
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
+
+    /// Whether any wheel is mapped to ⌃, the one key whose press apps treat as a right-click.
+    var usesControlWheel: Bool { [convertModifier, toolsModifier, actionsModifier].contains(.control) }
 
     func wheelKind(for flags: NSEvent.ModifierFlags) -> WheelKind? {
         let f = flags.intersection([.shift, .command, .control, .option])

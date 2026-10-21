@@ -39,6 +39,9 @@ enum OfficeBridge {
             if OfficeApp.powerpoint.isInstalled { try await powerPointToPDF(url, out) }
             else if OfficeApp.keynote.isInstalled { try await iWorkExport(.keynote, url, out, format: "PDF") }
             else if let s = ExternalTools.shared.soffice { try await libre(s, url, out, "pdf") }
+            else if url.pathExtension.lowercased() == "pptx" {
+                try FileManager.default.moveItem(at: try PPTXRenderer.pdf(for: url) { progress($0 * 0.6) }, to: out)
+            }
             else { throw ConvertError(noRoute(for: url)) }
         default:
             guard let s = ExternalTools.shared.soffice else { throw ConvertError(noRoute(for: url)) }
