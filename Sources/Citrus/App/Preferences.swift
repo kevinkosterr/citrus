@@ -1,0 +1,69 @@
+import AppKit
+import Combine
+import ServiceManagement
+
+enum ModifierChoice: String, CaseIterable, Identifiable {
+    case shift, command, control, option
+    var id: String { rawValue }
+    var flag: NSEvent.ModifierFlags {
+        switch self {
+        case .shift: return .shift
+        case .command: return .command
+        case .control: return .control
+        case .option: return .option
+        }
+    }
+    var displayName: String {
+        switch self {
+        case .shift: return "⇧ Shift"
+        case .command: return "⌘ Command"
+        case .control: return "⌃ Control"
+        case .option: return "⌥ Option"
+        }
+    }
+}
+
+enum OutputMode: String, CaseIterable, Identifiable {
+    case besideOriginal, folder
+    var id: String { rawValue }
+}
+
+final class Preferences: ObservableObject {
+    static let shared = Preferences()
+    private let d = UserDefaults.standard
+
+    @Published var convertModifier: ModifierChoice { didSet { d.set(convertModifier.rawValue, forKey: "convertModifier") } }
+    @Published var toolsModifier: ModifierChoice { didSet { d.set(toolsModifier.rawValue, forKey: "toolsModifier") } }
+    @Published var actionsModifier: ModifierChoice { didSet { d.set(actionsModifier.rawValue, forKey: "actionsModifier") } }
+    @Published var outputMode: OutputMode { didSet { d.set(outputMode.rawValue, forKey: "outputMode") } }
+    @Published var outputFolder: String { didSet { d.set(outputFolder, forKey: "outputFolder") } }
+    @Published var ffmpegPath: String { didSet { d.set(ffmpegPath, forKey: "ffmpegPath"); ExternalTools.shared.scan() } }
+    @Published var imageQuality: Double { didSet { d.set(imageQuality, forKey: "imageQuality") } }
+    @Published var launchAtLogin: Bool {
+        didSet {
+            guard Bundle.main.bundleIdentifier != nil else { return }
+            do {
+                if launchAtLogin { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            } catch { NSLog("Launch at login: \(error)") }
+        }
+    }
+
+    private init() {
+        convertModifier = ModifierChoice(rawValue: d.string(forKey: "convertModifier") ?? "") ?? .shift
+        toolsModifier = ModifierChoice(rawValue: d.string(forKey: "toolsModifier") ?? "") ?? .command
+        actionsModifier = ModifierChoice(rawValue: d.string(forKey: "actionsModifier") ?? "") ?? .control
+        outputMode = OutputMode(rawValue: d.string(forKey: "outputMode") ?? "") ?? .besideOriginal
+        outputFolder = d.string(forKey: "outputFolder") ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first!.path
+        ffmpegPath = d.string(forKey: "ffmpegPath") ?? ""
+        imageQuality = d.object(forKey: "imageQuality") as? Double ?? 0.85
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    func wheelKind(for flags: NSEvent.ModifierFlags) -> WheelKind? {
+        let f = flags.intersection([.shift, .command, .control, .option])
+        if f == convertModifier.flag { return .convert }
+        if f == toolsModifier.flag { return .tools }
+        if f == actionsModifier.flag { return .actions }
+        return nil
+    }
+}
