@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 struct SpreadsheetConverter: Converter {
     var kinds: Set<FileKind> { [.spreadsheet] }
@@ -10,6 +10,7 @@ struct SpreadsheetConverter: Converter {
         Format(id: "md", title: "Markdown", ext: "md", symbol: "number", subtitle: "table"),
         Format(id: "html", title: "HTML", ext: "html", symbol: "chevron.left.forwardslash.chevron.right"),
         Format(id: "json", title: "JSON", ext: "json", symbol: "curlybraces"),
+        Format(id: "pdf", title: "PDF", ext: "pdf", symbol: "doc"),
     ]
 
     func targets(for url: URL) -> [Format] {
@@ -31,6 +32,11 @@ struct SpreadsheetConverter: Converter {
         case "html": try Table.html(rows).write(to: out, atomically: true, encoding: .utf8)
         case "json": try Table.json(rows).write(to: out)
         case "xlsx": try XLSX.write(rows, to: out)
+        case "pdf":
+            let data = Data(Table.html(rows).utf8)
+            let opts: [NSAttributedString.DocumentReadingOptionKey: Any] = [.documentType: NSAttributedString.DocumentType.html, .characterEncoding: String.Encoding.utf8.rawValue]
+            guard let attr = try? NSAttributedString(data: data, options: opts, documentAttributes: nil) else { throw ConvertError("Could not lay out the table") }
+            try PDFWriter.write(attr, to: out)
         default: throw ConvertError("Unknown format")
         }
         progress(1)
