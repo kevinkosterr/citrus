@@ -27,6 +27,7 @@ final class WheelController {
     }
 
     func show(kind: WheelKind, urls: [URL], at point: NSPoint) {
+        NSLog("Wheel: showing %@ for %d item(s)", String(describing: kind), urls.count)
         let spec = WheelBuilder.build(kind: kind, urls: urls)
         if panel == nil { panel = WheelPanel() }
         panel?.present(spec: spec, at: point) { [weak self] item in

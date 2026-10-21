@@ -53,6 +53,8 @@ final class ControlDragTap: ObservableObject {
             retry?.invalidate(); retry = nil
             start()
         } else if retry == nil {
+            NSLog("ControlDragTap: waiting for Accessibility access")
+            ControlDragTap.requestTrust()
             retry = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.sync() }
             }
@@ -74,6 +76,7 @@ final class ControlDragTap: ObservableObject {
         source = CFMachPortCreateRunLoopSource(nil, tap, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
+        NSLog("ControlDragTap: running")
     }
 
     private func stop() {
@@ -105,6 +108,7 @@ final class ControlDragTap: ObservableObject {
             else { return Unmanaged.passUnretained(event) }
             pending = event.copy()
             pendingPoint = event.location
+            NSLog("ControlDragTap: holding ⌃ mouse-down at %@", NSStringFromPoint(pendingPoint))
             return nil
         case .leftMouseDragged:
             guard let held = pending else { return Unmanaged.passUnretained(event) }
@@ -114,6 +118,7 @@ final class ControlDragTap: ObservableObject {
             // opening its menu, then let the movement through.
             pending = nil
             dragging = true
+            NSLog("ControlDragTap: replaying press as a drag")
             held.flags.remove(.maskControl)
             post(held)
             return Unmanaged.passUnretained(event)
@@ -121,6 +126,7 @@ final class ControlDragTap: ObservableObject {
             if let held = pending {
                 // A click after all: replay the ⌃ press, then the release, so the context menu opens.
                 pending = nil
+                NSLog("ControlDragTap: replaying press as a ⌃-click")
                 post(held)
                 post(event.copy())
                 return nil

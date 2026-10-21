@@ -128,6 +128,51 @@ enum Media {
         progress(1)
     }
 
+    /// Rotates a video 90° clockwise by adjusting the track transform, so no re-encoding is needed.
+    static func rotate(_ url: URL, out: URL, progress: @escaping Progress) async throws {
+        let asset = AVURLAsset(url: url)
+        let comp = AVMutableComposition()
+        guard let vt = try await asset.loadTracks(withMediaType: .video).first,
+              let ct = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw ConvertError("No video track") }
+        let dur = try await asset.load(.duration)
+        try ct.insertTimeRange(CMTimeRange(start: .zero, duration: dur), of: vt, at: .zero)
+        let (natural, existing) = try await vt.load(.naturalSize, .preferredTransform)
+        let shown = natural.applying(existing)
+        let quarterTurn = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: abs(shown.height), ty: 0)
+        ct.preferredTransform = existing.concatenating(quarterTurn)
+        if let at = try await asset.loadTracks(withMediaType: .audio).first,
+           let ca = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
+            try ca.insertTimeRange(CMTimeRange(start: .zero, duration: dur), of: at, at: .zero)
+        }
+        guard let session = AVAssetExportSession(asset: comp, presetName: AVAssetExportPresetPassthrough) else { throw ConvertError("Export failed") }
+        session.outputURL = out; session.outputFileType = .mp4
+        let timer = Timer(timeInterval: 0.25, repeats: true) { _ in progress(Double(session.progress)) }
+        RunLoop.main.add(timer, forMode: .common)
+        defer { timer.invalidate() }
+        await session.export()
+        if let e = session.error { throw e }
+        progress(1)
+    }
+
+    /// Drops every metadata tag (title, artist, GPS, creation date…). ffmpeg keeps the container
+    /// and codecs; without it the file is remuxed to MP4 / M4A through AVFoundation.
+    static func stripMetadata(_ url: URL, out: URL, progress: @escaping Progress) async throws {
+        if ExternalTools.shared.ffmpeg != nil {
+            try await ffmpeg(url, out: out, extraArgs: ["-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy"], progress: progress)
+            return
+        }
+        let asset = AVURLAsset(url: url)
+        let isVideo = url.fileKind == .video
+        guard let session = AVAssetExportSession(asset: asset, presetName: isVideo ? AVAssetExportPresetPassthrough : AVAssetExportPresetAppleM4A) else { throw ConvertError("Export failed") }
+        session.outputURL = out
+        session.outputFileType = isVideo ? .mp4 : .m4a
+        session.metadata = []
+        session.metadataItemFilter = AVMetadataItemFilter.forSharing()
+        await session.export()
+        if let e = session.error { throw e }
+        progress(1)
+    }
+
     static func videoToGIF(_ url: URL, out: URL, progress: @escaping Progress) async throws {
         let asset = AVURLAsset(url: url)
         let dur = min(try await asset.load(.duration).seconds, 30)

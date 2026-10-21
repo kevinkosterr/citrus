@@ -26,6 +26,7 @@ enum ToolRegistry {
     // MARK: Images
 
     private static func imageTools(_ urls: [URL]) -> [WheelItem] {
+        let images = urls.filter { $0.fileKind == .image }
         func each(_ id: String, _ title: String, _ symbol: String, _ suffix: String, keepExt: Bool = true, _ body: @escaping (CGImage, URL) throws -> (CGImage, UTType?)) -> WheelItem {
             WheelItem(id: id, title: title, symbol: symbol) { urls in
                 for (i, u) in urls.enumerated() where u.fileKind == .image {
@@ -73,8 +74,35 @@ enum ToolRegistry {
             each("nobg", "Remove BG", "person.crop.rectangle.badge.plus", " cutout") { img, _ in
                 (try removeBackground(img), .png)
             },
+            each("background", "Add background", "rectangle.fill.on.rectangle.fill", " on white") { img, _ in
+                (ImageIO.flatten(img), nil)
+            },
+            WheelItem(id: "ocr", title: "OCR text", symbol: "doc.text.magnifyingglass") { urls in
+                for (i, u) in urls.enumerated() where u.fileKind == .image {
+                    let text = try recogniseText(in: try ImageIO.load(u))
+                    try text.write(to: OutputLocation.url(for: u, ext: "txt"), atomically: true, encoding: .utf8)
+                    JobCenter.progress(Double(i + 1) / Double(urls.count))
+                }
+            },
+            WheelItem(id: "combine", title: "Combine to PDF", subtitle: images.count > 1 ? "\(images.count) images" : nil, symbol: "doc.on.doc",
+                      disabledReason: images.count > 1 ? nil : "Drag two or more images to combine them into one PDF.") { urls in
+                let sorted = urls.filter { $0.fileKind == .image }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+                let pages = try sorted.map { try ImageIO.load($0) }
+                try ImageIO.writePDF(pages, to: OutputLocation.url(for: sorted[0], ext: "pdf", suffix: " combined"))
+            },
             each("strip", "Strip metadata", "eye.slash", " clean") { img, _ in (img, nil) },
         ]
+    }
+
+    /// Vision OCR: lines in reading order, paragraphs separated by blank lines.
+    static func recogniseText(in img: CGImage) throws -> String {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = true
+        try VNImageRequestHandler(cgImage: img).perform([request])
+        let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+        guard !lines.isEmpty else { throw ConvertError("No text found in the image") }
+        return lines.joined(separator: "\n") + "\n"
     }
 
     static func outputType(for url: URL) -> UTType {
@@ -147,6 +175,48 @@ enum ToolRegistry {
                     doc.write(to: OutputLocation.url(for: u, ext: "pdf", suffix: " rotated"))
                 }
             },
+            WheelItem(id: "ocr", title: "OCR text", symbol: "doc.text.magnifyingglass") { urls in
+                for u in urls where u.fileKind == .pdf {
+                    guard let doc = PDFDocument(url: u) else { throw ConvertError("Cannot open PDF") }
+                    var text = ""
+                    for i in 0..<doc.pageCount {
+                        guard let page = doc.page(at: i) else { continue }
+                        if let own = page.string, own.trimmingCharacters(in: .whitespacesAndNewlines).count > 20 {
+                            text += own   // real text layer: keep it
+                        } else {
+                            text += (try? recogniseText(in: try PDFTools.render(page, dpi: 200))) ?? ""
+                        }
+                        text += "\n\n"
+                        JobCenter.progress(Double(i + 1) / Double(doc.pageCount))
+                    }
+                    try text.write(to: OutputLocation.url(for: u, ext: "txt", suffix: " ocr"), atomically: true, encoding: .utf8)
+                }
+            },
+            WheelItem(id: "password", title: "Password…", symbol: "lock.doc") { urls in
+                guard let password = await PasswordPrompt.ask(title: "Protect PDF", message: "Opening the copy will require this password.") else { return }
+                for u in urls where u.fileKind == .pdf {
+                    guard let doc = PDFDocument(url: u) else { throw ConvertError("Cannot open PDF") }
+                    let out = OutputLocation.url(for: u, ext: "pdf", suffix: " locked")
+                    guard doc.write(to: out, withOptions: [.userPasswordOption: password, .ownerPasswordOption: password]) else { throw ConvertError("Could not write the protected PDF") }
+                }
+            },
+            WheelItem(id: "unlock", title: "Remove password", symbol: "lock.open.doc",
+                      disabledReason: urls.contains(where: { PDFDocument(url: $0)?.isLocked == true }) ? nil : "This PDF has no password.") { urls in
+                for u in urls where u.fileKind == .pdf {
+                    guard let doc = PDFDocument(url: u) else { throw ConvertError("Cannot open PDF") }
+                    guard doc.isLocked else { continue }
+                    guard let password = await PasswordPrompt.ask(title: "Unlock \(u.lastPathComponent)", message: "Enter the PDF's password to save an unlocked copy."),
+                          doc.unlock(withPassword: password) else { throw ConvertError("Wrong password") }
+                    doc.write(to: OutputLocation.url(for: u, ext: "pdf", suffix: " unlocked"))
+                }
+            },
+            WheelItem(id: "strip", title: "Strip metadata", symbol: "eye.slash") { urls in
+                for u in urls where u.fileKind == .pdf {
+                    guard let doc = PDFDocument(url: u) else { throw ConvertError("Cannot open PDF") }
+                    doc.documentAttributes = [:]
+                    doc.write(to: OutputLocation.url(for: u, ext: "pdf", suffix: " clean"))
+                }
+            },
         ]
         let pdfs = urls.filter { $0.fileKind == .pdf }
         items.insert(WheelItem(id: "merge", title: "Merge", subtitle: pdfs.count > 1 ? "\(pdfs.count) files" : nil, symbol: "square.stack.3d.down.right",
@@ -205,6 +275,16 @@ enum ToolRegistry {
                     try ImageIO.write(img, to: OutputLocation.url(for: u, ext: "jpg", suffix: " frame"), type: .jpeg, quality: 0.9)
                 }
             },
+            WheelItem(id: "rotate", title: "Rotate 90°", symbol: "rotate.right") { urls in
+                for u in urls {
+                    try await Media.rotate(u, out: OutputLocation.url(for: u, ext: "mp4", suffix: " rotated")) { JobCenter.progress($0) }
+                }
+            },
+            WheelItem(id: "strip", title: "Strip metadata", symbol: "eye.slash") { urls in
+                for u in urls {
+                    try await Media.stripMetadata(u, out: OutputLocation.url(for: u, ext: ExternalTools.shared.ffmpeg == nil ? "mp4" : u.pathExtension, suffix: " clean")) { JobCenter.progress($0) }
+                }
+            },
         ]
     }
 
@@ -231,6 +311,11 @@ enum ToolRegistry {
                 for u in urls {
                     let out = OutputLocation.url(for: u, ext: u.pathExtension, suffix: " normalized")
                     try await Media.ffmpeg(u, out: out, extraArgs: ["-af", "loudnorm=I=-16:TP=-1.5:LRA=11"]) { JobCenter.progress($0) }
+                }
+            },
+            WheelItem(id: "strip", title: "Strip metadata", symbol: "eye.slash") { urls in
+                for u in urls {
+                    try await Media.stripMetadata(u, out: OutputLocation.url(for: u, ext: ExternalTools.shared.ffmpeg == nil ? "m4a" : u.pathExtension, suffix: " clean")) { JobCenter.progress($0) }
                 }
             },
         ]
