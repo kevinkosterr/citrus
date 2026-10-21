@@ -21,7 +21,12 @@ final class WheelDropView: NSView {
     private func update(_ sender: NSDraggingInfo) -> NSDragOperation {
         let p = convert(sender.draggingLocation, from: nil)
         model.highlighted = sliceIndex(at: p)
-        return model.highlighted == nil ? [] : .copy
+        guard model.highlighted != nil else { return [] }
+        // Answer with an operation the source allows. Holding ⌘ makes AppKit narrow the source's
+        // mask to .move, so always answering .copy got the drop rejected on the Tools wheel.
+        let allowed = sender.draggingSourceOperationMask
+        for op: NSDragOperation in [.copy, .generic, .move, .link] where allowed.contains(op) { return op }
+        return allowed.isEmpty ? [] : NSDragOperation(rawValue: 1 << allowed.rawValue.trailingZeroBitCount)
     }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { true }
