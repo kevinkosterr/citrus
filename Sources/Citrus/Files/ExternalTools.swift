@@ -7,6 +7,7 @@ final class ExternalTools: ObservableObject {
     @Published private(set) var ffmpeg: URL?
     @Published private(set) var pandoc: URL?
     @Published private(set) var unar: URL?
+    @Published private(set) var soffice: URL?
 
     private let searchDirs = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin"]
 
@@ -19,6 +20,9 @@ final class ExternalTools: ObservableObject {
         }
         pandoc = find("pandoc")
         unar = find("unar") ?? find("unrar")
+        soffice = find("soffice") ?? ["/Applications/LibreOffice.app", NSHomeDirectory() + "/Applications/LibreOffice.app"]
+            .map { URL(fileURLWithPath: $0 + "/Contents/MacOS/soffice") }
+            .first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 
     func find(_ name: String) -> URL? {

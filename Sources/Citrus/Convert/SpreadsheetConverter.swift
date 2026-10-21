@@ -11,20 +11,40 @@ struct SpreadsheetConverter: Converter {
         Format(id: "html", title: "HTML", ext: "html", symbol: "chevron.left.forwardslash.chevron.right"),
         Format(id: "json", title: "JSON", ext: "json", symbol: "curlybraces"),
         Format(id: "pdf", title: "PDF", ext: "pdf", symbol: "doc"),
+        Format(id: "numbers", title: "Numbers", ext: "numbers", symbol: "tablecells.badge.ellipsis"),
     ]
 
     func targets(for url: URL) -> [Format] {
         let ext = url.pathExtension.lowercased()
-        if ["xls", "ods", "numbers"].contains(ext) {
-            return [Format(id: "xlsx", title: "XLSX", ext: "xlsx", symbol: "tablecells", disabledReason: "\(ext.uppercased()) input isn't supported yet. Export it as .xlsx or .csv first.")]
+        let blocked = ["xls", "ods", "numbers"].contains(ext) ? OfficeBridge.unavailableReason(for: url) : nil
+        return Self.formats.compactMap { f in
+            if f.ext == ext { return nil }
+            var f = f
+            if f.id == "numbers", !OfficeApp.numbers.isInstalled { f.disabledReason = "Saving as Numbers needs Numbers installed." }
+            if let blocked { f.disabledReason = blocked }
+            return f
         }
-        return Self.formats.filter { $0.ext != ext }
     }
 
     func convert(_ url: URL, to format: Format, progress: @escaping Progress) async throws -> [URL] {
-        let rows = try Table.read(url)
-        progress(0.5)
+        var source = url
+        if ["xls", "ods", "numbers"].contains(url.pathExtension.lowercased()) {
+            source = try await OfficeBridge.xlsx(for: url)
+            progress(0.3)
+        }
         let out = OutputLocation.url(for: url, ext: format.ext)
+        if format.id == "numbers" {
+            let xlsx = source.pathExtension.lowercased() == "xlsx" ? source : try { () throws -> URL in
+                let t = try OutputLocation.tempDir().appendingPathComponent("sheet.xlsx")
+                try XLSX.write(try Table.read(source), to: t)
+                return t
+            }()
+            try await OfficeBridge.saveAsIWork(.numbers, xlsx, out)
+            progress(1)
+            return [out]
+        }
+        let rows = try Table.read(source)
+        progress(0.5)
         switch format.id {
         case "csv": try Table.delimited(rows, sep: ",").write(to: out, atomically: true, encoding: .utf8)
         case "tsv": try Table.delimited(rows, sep: "\t").write(to: out, atomically: true, encoding: .utf8)

@@ -17,6 +17,6 @@
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>NSHumanReadableCopyright</key><string>MIT License</string>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSAppleEventsUsageDescription</key><string>Citrus opens Terminal windows at a file's location when you ask it to.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Citrus asks Terminal to open at a file's location, and Pages, Numbers, Keynote, PowerPoint or Excel to export documents only those apps can read.</string>
 </dict>
 </plist>

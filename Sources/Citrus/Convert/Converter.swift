@@ -29,7 +29,7 @@ protocol Converter {
 enum ConverterRegistry {
     static let all: [Converter] = [
         ImageConverter(), MediaConverter(), PDFConverter(), DocumentConverter(),
-        SpreadsheetConverter(), SubtitleConverter(), ArchiveConverter(),
+        SpreadsheetConverter(), SlidesConverter(), SubtitleConverter(), ArchiveConverter(),
     ]
 
     static func converter(for url: URL) -> Converter? {

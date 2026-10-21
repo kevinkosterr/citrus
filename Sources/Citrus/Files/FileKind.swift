@@ -34,7 +34,7 @@ extension URL {
         case "pdf": return .pdf
         case "zip", "tar", "gz", "tgz", "rar", "7z", "bz2", "xz": return .archive
         case "csv", "tsv", "xlsx", "xls", "ods", "numbers": return .spreadsheet
-        case "pptx", "ppt", "key": return .slides
+        case "pptx", "ppt", "key", "odp": return .slides
         case "docx", "doc", "pages", "rtf", "rtfd", "txt", "md", "markdown", "html", "htm", "epub", "odt", "textclipping", "webarchive": return .document
         default: break
         }

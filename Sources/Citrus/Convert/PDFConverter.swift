@@ -7,6 +7,7 @@ struct PDFConverter: Converter {
 
     static let formats: [Format] = [
         Format(id: "docx", title: "DOCX", ext: "docx", symbol: "doc.text"),
+        Format(id: "pages", title: "Pages", ext: "pages", symbol: "doc.append"),
         Format(id: "pptx", title: "PPTX", ext: "pptx", symbol: "rectangle.on.rectangle", subtitle: "page per slide"),
         Format(id: "xlsx", title: "XLSX", ext: "xlsx", symbol: "tablecells", subtitle: "text rows"),
         Format(id: "jpg", title: "JPG", ext: "jpg", symbol: "photo", subtitle: "300 DPI"),
@@ -18,7 +19,13 @@ struct PDFConverter: Converter {
         Format(id: "epub", title: "EPUB", ext: "epub", symbol: "book"),
     ]
 
-    func targets(for url: URL) -> [Format] { Self.formats }
+    func targets(for url: URL) -> [Format] {
+        Self.formats.map { f in
+            var f = f
+            if f.id == "pages", !OfficeApp.pages.isInstalled { f.disabledReason = "Saving as Pages needs Pages installed." }
+            return f
+        }
+    }
 
     func convert(_ url: URL, to format: Format, progress: @escaping Progress) async throws -> [URL] {
         guard let doc = PDFDocument(url: url) else { throw ConvertError("Could not open PDF") }
@@ -26,6 +33,12 @@ struct PDFConverter: Converter {
         switch format.id {
         case "jpg", "png":
             return try PDFTools.rasterise(doc, source: url, ext: format.ext, dpi: 300, progress: progress)
+        case "pages":
+            let out = OutputLocation.url(for: url, ext: "pages")
+            let docx = try OutputLocation.tempDir().appendingPathComponent(url.deletingPathExtension().lastPathComponent + ".docx")
+            try Documents.write(attributed(doc, progress: progress), to: docx, formatID: "docx", title: url.deletingPathExtension().lastPathComponent)
+            try await OfficeBridge.saveAsIWork(.pages, docx, out)
+            return [out]
         case "pptx":
             let out = OutputLocation.url(for: url, ext: "pptx")
             var images: [CGImage] = []
