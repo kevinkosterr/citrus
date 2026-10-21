@@ -208,7 +208,7 @@ enum PDFWriter {
         for tc in containers {
             var box = page
             ctx.beginPage(mediaBox: &box)
-            let ns = NSGraphicsContext(cgContext: ctx, flipped: false)
+            let ns = NSGraphicsContext(cgContext: ctx, flipped: true)
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = ns
             // Flip so text draws top-down.
