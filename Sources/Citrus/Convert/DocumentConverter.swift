@@ -269,8 +269,9 @@ enum EPUBWriter {
         html = html.replacingOccurrences(of: "<br>", with: "<br/>")
         html = html.replacingOccurrences(of: #"<meta[^>]*>"#, with: "", options: .regularExpression)
         html = html.replacingOccurrences(of: #"<!DOCTYPE[^>]*>"#, with: "", options: .regularExpression)
+        html = html.replacingOccurrences(of: #"<\?xml[^>]*\?>"#, with: "", options: .regularExpression)
         html = html.replacingOccurrences(of: "<html>", with: "<html xmlns=\"http://www.w3.org/1999/xhtml\">")
-        html = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + html
+        html = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + html.trimmingCharacters(in: .whitespacesAndNewlines)
         try html.write(to: tmp.appendingPathComponent("OEBPS/chapter1.xhtml"), atomically: true, encoding: .utf8)
         let safeTitle = title.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
         let opf = """

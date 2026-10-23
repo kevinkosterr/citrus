@@ -20,7 +20,7 @@ struct SubtitleConverter: Converter {
         switch format.id {
         case "srt": s = Subtitles.srt(cues)
         case "vtt": s = Subtitles.vtt(cues)
-        default: s = cues.map(\.text).joined(separator: "\n")
+        default: s = cues.map { Subtitles.plain($0.text) }.joined(separator: "\n")
         }
         try s.write(to: out, atomically: true, encoding: .utf8)
         progress(1)
@@ -57,13 +57,21 @@ enum Subtitles {
     }
 
     static func stamp(_ t: Double, sep: String) -> String {
-        let h = Int(t) / 3600, m = Int(t) % 3600 / 60, s = Int(t) % 60, ms = Int((t - floor(t)) * 1000)
+        // Work in whole milliseconds: 61.123 is not exactly representable, and truncating the
+        // fraction would print it as 122 ms.
+        let total = Int((max(0, t) * 1000).rounded())
+        let h = total / 3_600_000, m = total % 3_600_000 / 60_000, s = total % 60_000 / 1000, ms = total % 1000
         return String(format: "%02d:%02d:%02d%@%03d", h, m, s, sep, ms)
+    }
+
+    /// Cue text without `<i>`, `<b>`, `<c.class>` and similar markup.
+    static func plain(_ text: String) -> String {
+        text.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
     }
 
     static func srt(_ cues: [Cue]) -> String {
         cues.enumerated().map { i, c in
-            "\(i + 1)\n\(stamp(c.start, sep: ",")) --> \(stamp(c.end, sep: ","))\n\(c.text.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression))\n"
+            "\(i + 1)\n\(stamp(c.start, sep: ",")) --> \(stamp(c.end, sep: ","))\n\(plain(c.text))\n"
         }.joined(separator: "\n")
     }
 

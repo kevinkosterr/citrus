@@ -156,9 +156,10 @@ enum Media {
 
     /// Drops every metadata tag (title, artist, GPS, creation date…). ffmpeg keeps the container
     /// and codecs; without it the file is remuxed to MP4 / M4A through AVFoundation.
-    static func stripMetadata(_ url: URL, out: URL, progress: @escaping Progress) async throws {
-        if ExternalTools.shared.ffmpeg != nil {
-            try await ffmpeg(url, out: out, extraArgs: ["-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy"], progress: progress)
+    static func stripMetadata(_ url: URL, out: URL, ffmpeg tool: URL? = ExternalTools.shared.ffmpeg, progress: @escaping Progress) async throws {
+        if tool != nil {
+            // Global tags, per-stream tags and chapters go; -fflags +bitexact keeps ffmpeg from adding its own encoder tag.
+            try await ffmpeg(url, out: out, extraArgs: ["-map_metadata", "-1", "-map_metadata:s", "-1", "-map_chapters", "-1", "-fflags", "+bitexact", "-c", "copy"], progress: progress)
             return
         }
         let asset = AVURLAsset(url: url)

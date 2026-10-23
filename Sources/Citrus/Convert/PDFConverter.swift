@@ -106,15 +106,20 @@ enum PDFTools {
         var rows: Table.Rows = []
         for i in 0..<doc.pageCount {
             for line in (doc.page(at: i)?.string ?? "").components(separatedBy: .newlines) {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                guard !trimmed.isEmpty else { continue }
-                let cells = trimmed.components(separatedBy: "\t").flatMap { $0.components(separatedBy: "  ") }
-                    .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-                rows.append(cells)
+                let cells = Self.cells(from: line)
+                if !cells.isEmpty { rows.append(cells) }
             }
             progress(Double(i + 1) / Double(doc.pageCount))
         }
         return rows
+    }
+
+    /// One text line → cells, split on tabs or runs of two or more spaces. Blank lines give no cells.
+    static func cells(from line: String) -> [String] {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return [] }
+        return trimmed.components(separatedBy: "\t").flatMap { $0.components(separatedBy: "  ") }
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
     static func rasterise(_ doc: PDFDocument, source: URL, ext: String, dpi: CGFloat, progress: Progress) throws -> [URL] {

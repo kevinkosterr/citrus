@@ -57,6 +57,14 @@ struct ImageConverter: Converter {
 
 /// Small wrapper over ImageIO / CoreGraphics used by converters and tools.
 enum ImageIO {
+    /// The extension for a copy of `source` saved as `type`: the source's own spelling when the
+    /// type is unchanged (jpg stays jpg), otherwise the type's usual one.
+    static func filenameExtension(for type: UTType, like source: URL) -> String {
+        if let own = source.utType, own == type, !source.pathExtension.isEmpty { return source.pathExtension }
+        if type == .jpeg { return "jpg" }
+        return type.preferredFilenameExtension ?? "png"
+    }
+
     static func load(_ url: URL) throws -> CGImage {
         if url.pathExtension.lowercased() == "svg" {
             guard let ns = NSImage(contentsOf: url) else { throw ConvertError("Could not read SVG") }

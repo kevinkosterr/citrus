@@ -54,13 +54,16 @@ extension URL {
 enum OutputLocation {
     /// Picks a destination URL for `source` with a new extension, never overwriting an existing file.
     static func url(for source: URL, ext: String, suffix: String = "") -> URL {
-        let dir: URL
-        switch Preferences.shared.outputMode {
-        case .besideOriginal: dir = source.deletingLastPathComponent()
-        case .folder: dir = URL(fileURLWithPath: Preferences.shared.outputFolder, isDirectory: true)
-        }
         let base = source.deletingPathExtension().lastPathComponent + suffix
-        return unique(in: dir, base: base, ext: ext)
+        return unique(in: directory(for: source), base: base, ext: ext)
+    }
+
+    /// Where output for `source` goes, per the output-location preference.
+    static func directory(for source: URL) -> URL {
+        switch Preferences.shared.outputMode {
+        case .besideOriginal: return source.deletingLastPathComponent()
+        case .folder: return URL(fileURLWithPath: Preferences.shared.outputFolder, isDirectory: true)
+        }
     }
 
     static func unique(in dir: URL, base: String, ext: String) -> URL {

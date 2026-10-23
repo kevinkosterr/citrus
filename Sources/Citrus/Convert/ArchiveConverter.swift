@@ -42,7 +42,10 @@ struct ArchiveConverter: Converter {
         switch format.id {
         case "zip":
             let out = OutputLocation.url(for: url, ext: "zip")
-            try await Shell.run("/usr/bin/ditto", ["-c", "-k", "--norsrc", "--keepParent", url.path, out.path])
+            // --keepParent puts a folder's own name at the top of the archive; for a single file it
+            // would embed the name of whatever folder the file happens to sit in.
+            let keepParent = url.isDirectory ? ["--keepParent"] : []
+            try await Shell.run("/usr/bin/ditto", ["-c", "-k", "--norsrc"] + keepParent + [url.path, out.path])
             return [out]
         case "tar":
             let out = OutputLocation.url(for: url, ext: "tar")
@@ -54,24 +57,28 @@ struct ArchiveConverter: Converter {
                 try await Shell.run("/usr/bin/tar", ["-czf", out.path, "-C", parent, name])
                 return [out]
             }
-            let out = OutputLocation.unique(in: url.deletingLastPathComponent(), base: name, ext: "gz")
+            let out = OutputLocation.unique(in: OutputLocation.directory(for: url), base: name, ext: "gz")
             try await Shell.run("/bin/zsh", ["-c", "gzip -c \"$0\" > \"$1\"", url.path, out.path])
             return [out]
         case "extract":
-            let dest = OutputLocation.uniqueFolder(for: url, suffix: "")
             let ext = url.pathExtension.lowercased()
+            let isTarball = name.lowercased().hasSuffix(".tar.gz")
+            if ext == "gz", !isTarball {
+                // A single gzipped file ("notes.txt.gz") unpacks to that file, not to a folder.
+                let stem = url.deletingPathExtension().lastPathComponent as NSString
+                let out = OutputLocation.unique(in: OutputLocation.directory(for: url), base: stem.deletingPathExtension, ext: stem.pathExtension)
+                try await Shell.run("/bin/zsh", ["-c", "gunzip -c \"$0\" > \"$1\"", url.path, out.path])
+                return [out]
+            }
+            // "site.tar.gz" extracts into "site", not "site.tar".
+            let dest = OutputLocation.uniqueFolder(for: isTarball ? url.deletingPathExtension() : url, suffix: "")
             switch ext {
             case "zip":
                 try await Shell.run("/usr/bin/ditto", ["-x", "-k", url.path, dest.path])
             case "tar", "tgz", "bz2", "xz":
                 try await Shell.run("/usr/bin/tar", ["-xf", url.path, "-C", dest.path])
             case "gz":
-                if name.lowercased().hasSuffix(".tar.gz") {
-                    try await Shell.run("/usr/bin/tar", ["-xzf", url.path, "-C", dest.path])
-                } else {
-                    let inner = dest.appendingPathComponent(url.deletingPathExtension().lastPathComponent)
-                    try await Shell.run("/bin/zsh", ["-c", "gunzip -c \"$0\" > \"$1\"", url.path, inner.path])
-                }
+                try await Shell.run("/usr/bin/tar", ["-xzf", url.path, "-C", dest.path])
             default:
                 guard let unar = ExternalTools.shared.unar else { throw ConvertError("Needs unar") }
                 if unar.lastPathComponent == "unar" {

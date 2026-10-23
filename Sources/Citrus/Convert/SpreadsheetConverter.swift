@@ -95,7 +95,7 @@ enum Table {
                 } else { field.append(c) }
             } else if c == "\"" { inQuotes = true }
             else if c == sep { row.append(field); field = "" }
-            else if c == "\n" || c == "\r" {
+            else if c == "\n" || c == "\r" || c == "\r\n" {   // Swift reads CRLF as a single Character
                 if c == "\r", let n = next(), n != "\n" { pending = n }
                 row.append(field); field = ""; rows.append(row); row = []
             } else { field.append(c) }
@@ -243,7 +243,8 @@ final class SheetParser: NSObject, XMLParserDelegate {
         case "c":
             cellType = a["t"] ?? ""; value = ""
             let letters = (a["r"] ?? "").prefix { $0.isLetter }
-            cellCol = letters.reduce(0) { $0 * 26 + Int($1.asciiValue! - 64) } - 1
+            // The reference is optional in the spec; without one the cell follows the previous cell.
+            cellCol = letters.isEmpty ? row.count : letters.reduce(0) { $0 * 26 + Int($1.asciiValue! - 64) } - 1
         case "v": inV = true
         case "t": inT = true
         default: break
