@@ -8,15 +8,20 @@ enum CropWindow {
         let img = try ImageIO.load(url)
         let rect: CGRect? = await withCheckedContinuation { cont in
             var window: NSWindow!
-            let view = CropView(image: img, fileName: url.lastPathComponent) { r in
+            var finished = false
+            let finish: (CGRect?) -> Void = { r in
+                guard !finished else { return }
+                finished = true
                 window.close()
                 cont.resume(returning: r)
             }
+            let view = CropView(image: img, fileName: url.lastPathComponent, done: finish)
             window = NSWindow(contentViewController: NSHostingController(rootView: view))
             window.title = "Crop"
             window.styleMask = [.titled, .closable, .resizable]
             window.isReleasedWhenClosed = false
             window.center()
+            window.whenClosed { finish(nil) }   // the red button cancels
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
         }

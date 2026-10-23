@@ -372,5 +372,60 @@ extension Serial {
             let out = try ImageIO.load(file("bg with background.png"))
             #expect(Self.pixel(out, x: 1, y: 1).a == 0)
         }
+
+        /// Polls until the editor registers itself, the way `--demo-background` does.
+        private func waitForEditor() async throws -> (window: NSWindow, model: BackgroundModel, apply: () -> Void) {
+            for _ in 0..<100 {
+                if let e = BackgroundWindow.current { return e }
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+            throw ConvertError("the editor window did not open")
+        }
+
+        @Test func closingTheEditorWindowCancelsWithoutWriting() async throws {
+            let src = writeImage(Self.solidImage(40, 40, r: 1, g: 0, b: 0), "bg.png")
+            let task = Task { @MainActor in try await BackgroundWindow.run([src]) }
+            let e = try await waitForEditor()
+            e.window.close()   // the red title-bar button, not the editor's own Cancel
+            try await task.value
+            #expect(BackgroundWindow.current == nil, "the editor forgets the closed window")
+            #expect(contents(of: dir) == ["bg.png"], "nothing is written: \(contents(of: dir))")
+        }
+
+        @Test func addBackgroundOpensTheEditorFromTheWheelAndTheQueueMovesOnWhenItIsClosed() async throws {
+            let src = writeImage(Self.solidImage(40, 40, r: 1, g: 0, b: 0), "bg.png")
+            let item = try #require(ToolRegistry.wheelItems(for: [src]).first { $0.id == "background" })
+            let center = JobCenter.shared
+            center.dismissAll()
+            defer { center.dismissAll() }
+            // The same call the wheel makes when a slice is picked.
+            center.run(title: item.title, urls: [src], work: item.perform)
+            var ranNext = false
+            center.run(title: "Next", urls: []) { _ in ranNext = true }
+            let e = try await waitForEditor()
+            #expect(e.window.isVisible)
+            #expect(e.window.title == "Add background")
+            #expect(e.model.fileName == "bg.png")
+            #expect(ranNext == false, "the next job waits for the editor")
+            e.window.close()
+            for _ in 0..<100 where !ranNext { try await Task.sleep(nanoseconds: 50_000_000) }
+            #expect(ranNext, "closing the editor finishes its job, so the queue is not stuck")
+            #expect(center.jobs.map(\.title) == ["Add background", "Next"])
+            #expect(center.jobs.allSatisfy { $0.state == .done })
+            #expect(center.current == nil)
+        }
+
+        @Test func closingTheCropWindowCancelsWithoutWriting() async throws {
+            let src = writeImage(Self.solidImage(40, 40, r: 1, g: 0, b: 0), "crop.png")
+            let task = Task { @MainActor in try await CropWindow.run(src) }
+            var window: NSWindow?
+            for _ in 0..<100 where window == nil {
+                window = NSApp.windows.first { $0.title == "Crop" && $0.isVisible }
+                if window == nil { try await Task.sleep(nanoseconds: 50_000_000) }
+            }
+            try #require(window, "the crop window opens").close()
+            try await task.value
+            #expect(contents(of: dir) == ["crop.png"], "nothing is written: \(contents(of: dir))")
+        }
     }
 }

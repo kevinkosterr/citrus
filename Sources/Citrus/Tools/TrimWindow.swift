@@ -10,15 +10,20 @@ enum TrimWindow {
         let range: CMTimeRange? = await withCheckedContinuation { cont in
             let model = TrimModel(duration: duration)
             var window: NSWindow!
-            let view = TrimView(model: model, fileName: url.lastPathComponent) { ok in
+            var finished = false
+            let finish: (Bool) -> Void = { ok in
+                guard !finished else { return }
+                finished = true
                 window.close()
                 cont.resume(returning: ok ? CMTimeRange(start: CMTime(seconds: model.start, preferredTimescale: 600), end: CMTime(seconds: model.end, preferredTimescale: 600)) : nil)
             }
+            let view = TrimView(model: model, fileName: url.lastPathComponent, done: finish)
             window = NSWindow(contentViewController: NSHostingController(rootView: view))
             window.title = "Trim"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             window.center()
+            window.whenClosed { finish(false) }   // the red button cancels
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
         }

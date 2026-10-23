@@ -269,6 +269,7 @@ enum BackgroundWindow {
             window.isReleasedWhenClosed = false
             window.setContentSize(NSSize(width: 860, height: 560))
             window.center()
+            window.whenClosed { finish(nil) }   // the red button cancels, like the Cancel button
             current = (window, model, { finish(model.settings) })
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
