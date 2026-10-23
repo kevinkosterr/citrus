@@ -26,7 +26,7 @@ final class ControlDragTap: ObservableObject {
     private var dragging = false
 
     /// Stamped on every event we post, so the tap lets them through on their second pass.
-    private static let marker: Int64 = 0x504C_554D   // "CITRUS"
+    private static let marker: Int64 = 0x4349_5452   // "CITR"
     private static let dragThreshold: CGFloat = 4
 
     @Published private(set) var isRunning = false

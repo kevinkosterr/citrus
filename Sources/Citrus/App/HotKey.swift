@@ -42,7 +42,7 @@ final class HotKey {
                 return noErr
             }, 1, &type, nil, &handler)
         }
-        let id = EventHotKeyID(signature: OSType(0x504C_554D) /* CITRUS */, id: 1)
+        let id = EventHotKeyID(signature: OSType(0x4349_5452) /* CITR */, id: 1)
         RegisterEventHotKey(UInt32(kVK_Return), choice.carbonModifiers, id, GetEventDispatcherTarget(), 0, &ref)
     }
 }
