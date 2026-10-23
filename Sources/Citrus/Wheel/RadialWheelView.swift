@@ -7,6 +7,9 @@ final class WheelViewModel: ObservableObject {
     @Published var highlighted: Int?
     @Published var urls: [URL] = []
     @Published var keyboardMode = false
+    /// Set while `--demo` renders to a PNG: Liquid Glass samples the screen behind the window,
+    /// so an offscreen render of it comes out empty and the frosted material is drawn instead.
+    @Published var snapshotting = false
 
     func load(_ spec: WheelSpec) {
         items = spec.items
@@ -25,18 +28,15 @@ struct RadialWheelView: View {
             let n = max(model.items.count, 1)
             let step = 360.0 / Double(n)
             ZStack {
-                // backdrop ring
-                Circle()
-                    .fill(.ultraThinMaterial)
+                backdrop
                     .frame(width: WheelGeometry.outerRadius * 2, height: WheelGeometry.outerRadius * 2)
-                    .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
 
                 ForEach(Array(model.items.enumerated()), id: \.element.id) { i, item in
                     let start = Angle(degrees: -90 - step / 2 + Double(i) * step)
                     let end = Angle(degrees: start.degrees + step)
                     let isOn = model.highlighted == i
                     slice(start: start, end: end, c: c)
-                        .fill(isOn ? Color(model.kind.tint).opacity(0.85) : Color.primary.opacity(0.001))
+                        .fill(isOn ? Color(model.kind.tint) : Color.primary.opacity(0.001))
                         .overlay(slice(start: start, end: end, c: c).stroke(Color.primary.opacity(0.08), lineWidth: 1))
                         .animation(.easeOut(duration: 0.12), value: isOn)
                     let mid = Angle(degrees: start.degrees + step / 2)
@@ -51,7 +51,7 @@ struct RadialWheelView: View {
                             Text(s).font(.system(size: 9)).opacity(0.7)
                         }
                     }
-                    .foregroundStyle(isOn ? Color.white : (item.disabledReason == nil ? Color.primary : Color.secondary.opacity(0.5)))
+                    .foregroundStyle(isOn ? Color(CitrusColor.onAccent) : (item.disabledReason == nil ? Color.primary : Color.secondary.opacity(0.5)))
                     .multilineTextAlignment(.center)
                     .frame(width: 84)
                     .position(pos)
@@ -60,13 +60,27 @@ struct RadialWheelView: View {
 
                 // hub
                 Circle()
-                    .fill(Color(model.kind.tint).opacity(0.85))
+                    .fill(Color(model.kind.tint))
                     .frame(width: WheelGeometry.innerRadius * 2 - 8, height: WheelGeometry.innerRadius * 2 - 8)
                     .overlay(hub)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .allowsHitTesting(false)
+    }
+
+    /// Liquid Glass ring on macOS 26 and later; the frosted material it replaced on older systems.
+    /// No SwiftUI shadow here: it renders the backdrop offscreen, which samples the whole square
+    /// frame instead of the circle. WheelPanel casts the window shadow, which follows the alpha.
+    @ViewBuilder private var backdrop: some View {
+        if #available(macOS 26.0, *), !model.snapshotting {
+            Color.clear
+                .glassEffect(.regular, in: Circle())
+                .clipShape(Circle())
+        } else {
+            Circle()
+                .fill(.ultraThinMaterial)
+        }
     }
 
     private var hub: some View {
@@ -92,7 +106,7 @@ struct RadialWheelView: View {
                     .opacity(0.7)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color(CitrusColor.onAccent))
         .padding(.horizontal, 6)
     }
 

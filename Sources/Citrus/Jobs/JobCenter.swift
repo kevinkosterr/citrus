@@ -180,7 +180,6 @@ struct HUDView: View {
         .clipShape(RoundedRectangle(cornerRadius: HUDPanel.cornerRadius, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: HUDPanel.cornerRadius, style: .continuous)
             .strokeBorder(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 1))
-        .tint(Color(CitrusColor.accent))
         .overlay(alignment: .topTrailing) {
             Button { center.dismissAll() } label: {
                 Image(systemName: "xmark.circle.fill")
@@ -211,7 +210,7 @@ struct JobRow: View {
                     GeometryReader { g in
                         ZStack(alignment: .leading) {
                             Capsule().fill(Color(nsColor: .quaternaryLabelColor))
-                            Capsule().fill(Color(CitrusColor.accent)).frame(width: g.size.width * job.progress)
+                            Capsule().fill(Color.accentColor).frame(width: g.size.width * job.progress)
                         }
                     }
                     .frame(height: 5)

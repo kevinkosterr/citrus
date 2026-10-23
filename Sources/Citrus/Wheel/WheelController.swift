@@ -63,6 +63,9 @@ final class WheelController {
 
     var demoHighlighted: Int? { panel?.model.highlighted }
 
+    /// Swaps the glass backdrop for one that renders offscreen; call before `snapshot(to:)`.
+    func prepareForSnapshot() { panel?.model.snapshotting = true }
+
     /// Renders the wheel's own content view to a PNG (no screen-recording permission needed).
     func snapshot(to url: URL) {
         guard let view = panel?.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
@@ -86,7 +89,7 @@ final class WheelPanel: NSPanel {
                    backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = false
+        hasShadow = true
         level = .popUpMenu
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         isMovableByWindowBackground = false
@@ -97,6 +100,12 @@ final class WheelPanel: NSPanel {
         let hosting = NSHostingView(rootView: RadialWheelView(model: model))
         hosting.frame = dropView.bounds
         hosting.autoresizingMask = [.width, .height]
+        // Explicitly clear layers so nothing paints the square around the round wheel.
+        for v in [dropView!, hosting] as [NSView] {
+            v.wantsLayer = true
+            v.layer?.backgroundColor = .clear
+            v.layer?.isOpaque = false
+        }
         dropView.addSubview(hosting)
         contentView = dropView
     }
@@ -130,6 +139,7 @@ final class WheelPanel: NSPanel {
         } else {
             orderFrontRegardless()
         }
+        invalidateShadow()
     }
 
     // MARK: Keyboard driving
