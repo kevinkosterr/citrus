@@ -5,7 +5,7 @@
 <h1 align="center">Citrus</h1>
 
 <p align="center">
-  <strong>A local, zero-click file converter for macOS.</strong><br>
+  <strong>A local, file converter utility for macOS.</strong><br>
   Drag a file, hold a modifier key, drop it on a slice.
 </p>
 
