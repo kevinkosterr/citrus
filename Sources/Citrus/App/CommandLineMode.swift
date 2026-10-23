@@ -5,7 +5,7 @@ import AppKit
 enum CommandLineMode {
     static func runIfRequested() -> Bool {
         let args = Array(CommandLine.arguments.dropFirst())
-        guard let cmd = args.first, cmd.hasPrefix("--"), cmd != "--help" || true else { return false }
+        guard let cmd = args.first, cmd.hasPrefix("--") || cmd == "-h" else { return false }
         switch cmd {
         case "--help", "-h":
             print(usage); exit(0)
@@ -50,7 +50,8 @@ enum CommandLineMode {
                 if let a = ProcessInfo.processInfo.environment["CITRUS_APPEARANCE"] {
                     NSApp.appearance = NSAppearance(named: a == "light" ? .aqua : .darkAqua)
                 }
-                let screen = NSScreen.main!.frame
+                // Prefer the sharpest display so screenshots come out at 2x.
+                let screen = (NSScreen.screens.max { $0.backingScaleFactor < $1.backingScaleFactor } ?? NSScreen.main!).frame
                 let keyboard = ProcessInfo.processInfo.environment["CITRUS_DEMO_KEYS"] != nil
                 WheelController.shared.show(kind: kind, urls: [url], at: NSPoint(x: screen.midX, y: screen.midY), keyboard: keyboard)
                 if keyboard {
@@ -61,9 +62,39 @@ enum CommandLineMode {
                 }
                 if args.count > 3 {
                     let snap = URL(fileURLWithPath: args[3])
+                    WheelController.shared.prepareForSnapshot()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                         WheelController.shared.snapshot(to: snap)
                         exit(0)
+                    }
+                }
+            }
+            return false
+        case "--demo-background":
+            // Launch normally, open the background editor on a photo, snapshot it, then apply and quit.
+            guard args.count >= 2 else { print(usage); exit(2) }
+            let url = URL(fileURLWithPath: args[1])
+            let snap = args.count > 2 ? URL(fileURLWithPath: args[2]) : nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                if let a = ProcessInfo.processInfo.environment["CITRUS_APPEARANCE"] {
+                    NSApp.appearance = NSAppearance(named: a == "light" ? .aqua : .darkAqua)
+                }
+                Task { @MainActor in
+                    do { try await BackgroundWindow.run([url]); print("Done: Add background"); exit(0) }
+                    catch { fputs("Failed: \(error.localizedDescription)\n", stderr); exit(1) }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    guard let editor = BackgroundWindow.current else { fputs("Editor did not open\n", stderr); exit(1) }
+                    if let preset = ProcessInfo.processInfo.environment["CITRUS_BACKGROUND"] {
+                        editor.model.settings = BackgroundSettings.demoPreset(preset)
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                        if let snap, let view = editor.window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                            view.cacheDisplay(in: view.bounds, to: rep)
+                            try? rep.representation(using: .png, properties: [:])?.write(to: snap)
+                        }
+                        if let e = editor.model.error { fputs("Editor: \(e)\n", stderr) }
+                        editor.apply()
                     }
                 }
             }
@@ -92,5 +123,7 @@ enum CommandLineMode {
       Citrus --tool <id> <file>…       e.g. --tool compress clip.mp4
       Citrus --demo <file> [convert|tools|actions] [snapshot.png]   show a wheel on screen (for screenshots)
       Citrus --demo-hud [snapshot.png]   show the job toast with sample rows (for screenshots)
+      Citrus --demo-background <image> [snapshot.png]   open the Add background editor, snapshot it, apply
+                                  CITRUS_BACKGROUND=color|gradient|blur|cutout|clear picks a preset
     """
 }

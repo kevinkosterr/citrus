@@ -33,7 +33,7 @@ enum ToolRegistry {
                     let img = try ImageIO.load(u)
                     let (result, forcedType) = try body(img, u)
                     let type = forcedType ?? outputType(for: u)
-                    let out = OutputLocation.url(for: u, ext: type.preferredFilenameExtension ?? "png", suffix: suffix)
+                    let out = OutputLocation.url(for: u, ext: ImageIO.filenameExtension(for: type, like: u), suffix: suffix)
                     try ImageIO.write(result, to: out, type: type, quality: Preferences.shared.imageQuality)
                     JobCenter.progress(Double(i + 1) / Double(urls.count))
                 }
@@ -74,8 +74,8 @@ enum ToolRegistry {
             each("nobg", "Remove BG", "person.crop.rectangle.badge.plus", " cutout") { img, _ in
                 (try removeBackground(img), .png)
             },
-            each("background", "Add background", "rectangle.fill.on.rectangle.fill", " on white") { img, _ in
-                (ImageIO.flatten(img), nil)
+            WheelItem(id: "background", title: "Add background", symbol: "rectangle.fill.on.rectangle.fill") { urls in
+                try await BackgroundWindow.run(urls)
             },
             WheelItem(id: "ocr", title: "OCR text", symbol: "doc.text.magnifyingglass") { urls in
                 for (i, u) in urls.enumerated() where u.fileKind == .image {
