@@ -1,36 +1,37 @@
-// Renders the Citrus app icon (a citrus with a leaf on a rounded square) to Support/AppIcon.icns.
+// Renders the Citrus app icon to Support/AppIcon.icns: the grapefruit wedge from
+// Support/Logo.svg on a macOS-style rounded square.
+// Usage: swift scripts/make-icon.swift Support/AppIcon.icns
 import AppKit
+
+let out = URL(fileURLWithPath: CommandLine.arguments[1])
+let logo = NSImage(contentsOf: out.deletingLastPathComponent().appendingPathComponent("Logo.svg"))!
 
 func render(_ px: Int) -> NSBitmapImageRep {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
     let s = CGFloat(px)
-    let inset = s * 0.08
-    let bg = NSBezierPath(roundedRect: NSRect(x: inset, y: inset, width: s - 2 * inset, height: s - 2 * inset), xRadius: s * 0.2, yRadius: s * 0.2)
-    NSGradient(colors: [NSColor(red: 0.30, green: 0.12, blue: 0.40, alpha: 1), NSColor(red: 0.16, green: 0.06, blue: 0.24, alpha: 1)])!.draw(in: bg, angle: -90)
-    // citrus body
-    let body = NSBezierPath(ovalIn: NSRect(x: s * 0.24, y: s * 0.18, width: s * 0.52, height: s * 0.50))
-    NSGradient(colors: [NSColor(red: 0.76, green: 0.42, blue: 0.86, alpha: 1), NSColor(red: 0.48, green: 0.18, blue: 0.62, alpha: 1)])!.draw(in: body, relativeCenterPosition: NSPoint(x: -0.3, y: 0.4))
-    // crease
-    let crease = NSBezierPath()
-    crease.move(to: NSPoint(x: s * 0.50, y: s * 0.66)); crease.curve(to: NSPoint(x: s * 0.50, y: s * 0.22), controlPoint1: NSPoint(x: s * 0.42, y: s * 0.52), controlPoint2: NSPoint(x: s * 0.44, y: s * 0.34))
-    NSColor(white: 0, alpha: 0.18).setStroke(); crease.lineWidth = s * 0.015; crease.stroke()
-    // highlight
-    let hl = NSBezierPath(ovalIn: NSRect(x: s * 0.33, y: s * 0.50, width: s * 0.12, height: s * 0.08))
-    NSColor(white: 1, alpha: 0.35).setFill(); hl.fill()
-    // stem + leaf
-    let stem = NSBezierPath(); stem.move(to: NSPoint(x: s * 0.50, y: s * 0.66)); stem.line(to: NSPoint(x: s * 0.52, y: s * 0.78))
-    NSColor(red: 0.35, green: 0.22, blue: 0.12, alpha: 1).setStroke(); stem.lineWidth = s * 0.03; stem.lineCapStyle = .round; stem.stroke()
-    let leaf = NSBezierPath(); leaf.move(to: NSPoint(x: s * 0.52, y: s * 0.74))
-    leaf.curve(to: NSPoint(x: s * 0.72, y: s * 0.80), controlPoint1: NSPoint(x: s * 0.56, y: s * 0.84), controlPoint2: NSPoint(x: s * 0.66, y: s * 0.86))
-    leaf.curve(to: NSPoint(x: s * 0.52, y: s * 0.74), controlPoint1: NSPoint(x: s * 0.66, y: s * 0.72), controlPoint2: NSPoint(x: s * 0.58, y: s * 0.70))
-    NSColor(red: 0.42, green: 0.72, blue: 0.40, alpha: 1).setFill(); leaf.fill()
+    // Apple's icon grid: the squircle fills ~82% of the canvas, the rest is transparent margin.
+    let inset = s * 0.09
+    let bg = NSBezierPath(roundedRect: NSRect(x: inset, y: inset, width: s - 2 * inset, height: s - 2 * inset), xRadius: s * 0.185, yRadius: s * 0.185)
+    // A light, warm background: near-white at the top to pale cream at the bottom.
+    NSGradient(colors: [NSColor(red: 1.00, green: 0.99, blue: 0.97, alpha: 1), NSColor(red: 1.00, green: 0.93, blue: 0.87, alpha: 1)])!.draw(in: bg, angle: -90)
+    // The wedge, fitted by its own aspect ratio, with a soft shadow so the pale pith reads against the background.
+    let aspect = logo.size.width / logo.size.height
+    let width = s * 0.92, height = width / aspect
+    let target = NSRect(x: (s - width) / 2, y: (s - height) / 2 - s * 0.01, width: width, height: height)
+    let shadow = NSShadow()
+    shadow.shadowColor = NSColor(red: 0.6, green: 0.15, blue: 0.05, alpha: 0.25)
+    shadow.shadowBlurRadius = s * 0.03
+    shadow.shadowOffset = NSSize(width: 0, height: -s * 0.015)
+    NSGraphicsContext.saveGraphicsState()
+    shadow.set()
+    logo.draw(in: target, from: .zero, operation: .sourceOver, fraction: 1)
+    NSGraphicsContext.restoreGraphicsState()
     NSGraphicsContext.restoreGraphicsState()
     return rep
 }
 
-let out = URL(fileURLWithPath: CommandLine.arguments[1])
 let set = out.deletingLastPathComponent().appendingPathComponent("AppIcon.iconset")
 try? FileManager.default.removeItem(at: set)
 try! FileManager.default.createDirectory(at: set, withIntermediateDirectories: true)

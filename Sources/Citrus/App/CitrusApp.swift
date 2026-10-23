@@ -31,12 +31,12 @@ struct CitrusApp: App {
             Button("Quit Citrus") { NSApp.terminate(nil) }
                 .keyboardShortcut("q")
         } label: {
-            Image(systemName: "circle.hexagongrid.circle")
+            Image(nsImage: MenuBarIcon.image)
         }
 
 
         Settings {
-            SettingsView().tint(Color(CitrusColor.accent))
+            SettingsView()
         }
     }
 }
