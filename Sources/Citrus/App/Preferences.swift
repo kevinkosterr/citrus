@@ -42,14 +42,9 @@ final class Preferences: ObservableObject {
     @Published var outputFolder: String { didSet { d.set(outputFolder, forKey: "outputFolder") } }
     @Published var ffmpegPath: String { didSet { d.set(ffmpegPath, forKey: "ffmpegPath"); ExternalTools.shared.scan() } }
     @Published var imageQuality: Double { didSet { d.set(imageQuality, forKey: "imageQuality") } }
-    @Published var launchAtLogin: Bool {
-        didSet {
-            guard Bundle.main.bundleIdentifier != nil else { return }
-            do {
-                if launchAtLogin { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            } catch { NSLog("Launch at login: \(error)") }
-        }
-    }
+    /// Open Citrus when you log in. On by default: the first launch registers the login item,
+    /// after that the toggle mirrors what macOS reports, so a change made in System Settings sticks.
+    @Published var launchAtLogin: Bool { didSet { d.set(launchAtLogin, forKey: "launchAtLogin"); applyLaunchAtLogin() } }
 
     private init() {
         convertModifier = ModifierChoice(rawValue: d.string(forKey: "convertModifier") ?? "") ?? .shift
@@ -61,7 +56,23 @@ final class Preferences: ObservableObject {
         outputFolder = d.string(forKey: "outputFolder") ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first!.path
         ffmpegPath = d.string(forKey: "ffmpegPath") ?? ""
         imageQuality = d.object(forKey: "imageQuality") as? Double ?? 0.85
-        launchAtLogin = SMAppService.mainApp.status == .enabled
+        if d.object(forKey: "launchAtLogin") == nil {
+            launchAtLogin = true
+            d.set(true, forKey: "launchAtLogin")
+            applyLaunchAtLogin()
+        } else {
+            launchAtLogin = SMAppService.mainApp.status == .enabled
+        }
+    }
+
+    /// Register or unregister the login item to match `launchAtLogin`. Only works from an app bundle.
+    private func applyLaunchAtLogin() {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        let service = SMAppService.mainApp
+        do {
+            if launchAtLogin, service.status != .enabled { try service.register() }
+            if !launchAtLogin, service.status == .enabled { try service.unregister() }
+        } catch { NSLog("Launch at login: \(error)") }
     }
 
     /// Whether any wheel is mapped to ⌃, the one key whose press apps treat as a right-click.

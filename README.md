@@ -33,7 +33,8 @@ an open implementation built on Apple's frameworks.
 | hold **⌃ Control** | **Actions** – AirDrop, Float, Copy, Move, Copy Path, Terminal, Reveal, Trash |
 
 Output is always a new copy beside the original (or in a folder picked in Settings). Keys can
-be remapped in Settings. No Accessibility or Input Monitoring permission is needed.
+be remapped in Settings. No Accessibility or Input Monitoring permission is needed. Citrus opens
+at login by default; turn that off in Settings › General.
 
 Select files in Finder and press **⌃ Return** to open the same wheel without a mouse: arrow keys
 choose, Return applies, Tab or the Tools/Actions key switches wheels, Escape cancels. The key
