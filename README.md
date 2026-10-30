@@ -5,12 +5,14 @@
 <h1 align="center">Citrus</h1>
 
 <p align="center">
-  <strong>A local, file converter utility for macOS.</strong><br>
+  <strong>A local file converter utility for macOS, Windows and Linux.</strong><br>
   Drag a file, hold a modifier key, drop it on a slice.
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white" alt="macOS 14 or later">
+  <a href="crossplatform/README.md"><img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows&logoColor=white" alt="Windows 10 and 11"></a>
+  <a href="crossplatform/README.md"><img src="https://img.shields.io/badge/Linux-X11%20%7C%20Wayland-FCC624?logo=linux&logoColor=black" alt="Linux on X11 and Wayland"></a>
   <img src="https://img.shields.io/badge/Swift-5-F05138?logo=swift&logoColor=white" alt="Swift 5">
   <img src="https://img.shields.io/badge/license-MIT-2ea44f" alt="MIT license">
 </p>
@@ -25,7 +27,6 @@ devices over AirDrop.
 
 <p align="center">
 <img src=".github/docs/wheel.png" width="260" alt="Convert wheel on Liquid Glass in dark mode">
-<img src=".github/docs/wheel-tools.png" width="260" alt="Tools wheel on Liquid Glass in light mode">
 <img src=".github/docs/wheel-actions.png" width="260" alt="Actions wheel with the LocalSend slice, in dark mode">
 </p>
 
@@ -56,52 +57,6 @@ and the other side asks whether to accept. Progress shows in the usual toast, wh
 transfer. Folders are sent as their files. Citrus only sends and never receives files; macOS asks
 for local network access once. Set the name other devices see, and the port, in Settings › LocalSend.
 
-Headless, the same works from the command line:
-
-```bash
-.build/debug/Citrus --localsend-devices          # list devices on the network (4 s)
-.build/debug/Citrus --localsend-send 192.168.1.20 photo.heic clip.mp4
-```
-
-## What it converts
-
-| Kind | In | Out |
-| --- | --- | --- |
-| Images | JPG, PNG, WebP, HEIC, TIFF, AVIF, BMP, GIF, SVG | JPG, PNG, WebP, HEIC, TIFF, AVIF, BMP, GIF, PDF |
-| Audio | anything AVFoundation or ffmpeg reads | M4A, WAV, AIFF; MP3, FLAC, OGG, Opus, WMA with ffmpeg |
-| Video | anything AVFoundation or ffmpeg reads | MP4, MOV, GIF, M4A; MKV, WebM, AVI, WMV, MP3 with ffmpeg |
-| PDF | PDF | DOCX, Pages¹, PPTX, XLSX, JPG, PNG (300 DPI), TXT, Markdown, RTF, HTML, EPUB |
-| Documents | DOCX, DOC, Pages¹, RTF, RTFD, TXT, Markdown, HTML, EPUB, ODT, text clippings | DOCX, PDF, Pages¹, Markdown, TXT, RTF, HTML, EPUB, ODT |
-| Slides | PPTX, PPT¹, Keynote¹, ODP¹ | PDF, JPG, PNG, PPTX, Keynote¹ |
-| Spreadsheets | XLSX, CSV, TSV, XLS¹, ODS¹, Numbers¹ | XLSX, CSV, TSV, Markdown, HTML, JSON, PDF, Numbers¹ |
-| Subtitles | SRT, VTT | SRT, VTT, TXT |
-| Archives | ZIP, TAR, GZ, BZ2, XZ; RAR, 7z with unar | ZIP, TAR, GZIP (any file or folder) |
-
-¹ Needs the matching app installed: Pages, Numbers, Keynote, Microsoft PowerPoint or Excel,
-or LibreOffice. Citrus drives it over Apple events (macOS asks for permission once) and never
-modifies the original. PPTX has a built-in renderer, so it works without any app.
-
-### Tools
-
-| Kind | Tools |
-| --- | --- |
-| Images | Crop, Compress, Resize ½, Rotate 90°, Flip, Grayscale, Remove BG, Add background, OCR text, Combine to PDF, Strip metadata |
-| PDF | Merge, Split pages, Compress, Extract text, Rotate 90°, OCR text, Password…, Remove password, Strip metadata |
-| Video | Trim, Compress 720p, Extract audio, Mute, Thumbnail, Rotate 90°, Strip metadata |
-| Audio | Trim, Compress, Mono, Normalize (ffmpeg), Strip metadata |
-
-*Add background* opens a small editor with a live preview: a colour, a two-colour gradient, a
-blurred copy of the photo itself or another image behind the picture, with padding, a canvas
-ratio (1:1, 4:5, 9:16, 16:9), rounded corners and a drop shadow. Turn on *Cut out the subject
-first* to lift people, pets or objects off their own background before placing them on the new
-one. One set of choices applies to every image you dropped.
-
-
-One catch: macOS treats a ⌃ press as a right-click, so press ⌃ once the drag is under way.
-If you would rather hold ⌃ first, turn on *Let ⌃ be held before the drag starts* in Settings ›
-Keys. Citrus then needs Accessibility access to tell a ⌃-click (context menu, as usual) from a
-⌃-drag (wheel).
-
 ## Building
 
 Requires macOS 14 Sonoma or later and Xcode 15+. Citrus is a plain SwiftPM executable; there is
@@ -129,6 +84,13 @@ swift build
 .build/debug/Citrus --list photo.heic            # what each wheel would offer for this file
 .build/debug/Citrus --convert png photo.heic     # run a Convert slice by id
 .build/debug/Citrus --tool compress clip.mp4     # run a Tools slice by id
+```
+
+Headless Localsend:
+
+```bash
+.build/debug/Citrus --localsend-devices          # list devices on the network (4 s)
+.build/debug/Citrus --localsend-send 192.168.1.20 photo.heic clip.mp4
 ```
 
 Set `CITRUS_DEMO_KEYS=1` with `--demo` to open the wheel in keyboard mode and walk it with
