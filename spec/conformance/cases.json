@@ -1,0 +1,54 @@
+{
+  "$comment": "Each case makes a fixture (scripts/conformance.py knows how), runs the CLI on it and checks the output. `requires` skips the case when that helper is not on PATH. `platforms` limits a case to some builds.",
+  "cases": [
+    { "id": "subtitle-srt-to-vtt", "fixture": "talk.srt", "run": ["--convert", "vtt"], "expect": { "file": "talk.vtt", "starts_with": "WEBVTT", "contains": ["00:00:01.000 --> 00:00:02.500", "Hello there"] } },
+    { "id": "subtitle-vtt-to-srt", "fixture": "talk.vtt", "run": ["--convert", "srt"], "expect": { "file": "talk.srt", "contains": ["00:00:01,000 --> 00:00:02,500", "Hello there"] } },
+    { "id": "subtitle-srt-to-txt", "fixture": "talk.srt", "run": ["--convert", "txt"], "expect": { "file": "talk.txt", "contains": ["Hello there", "General Kenobi"], "not_contains": ["-->", "<i>"] } },
+
+    { "id": "table-csv-to-tsv", "fixture": "people.csv", "run": ["--convert", "tsv"], "expect": { "file": "people.tsv", "contains": ["name\tage", "Ada\t36", "Grace, Brewster\t85"] } },
+    { "id": "table-csv-to-md", "fixture": "people.csv", "run": ["--convert", "md"], "expect": { "file": "people.md", "contains": ["| name | age |", "| Ada | 36 |"] } },
+    { "id": "table-csv-to-json", "fixture": "people.csv", "run": ["--convert", "json"], "expect": { "file": "people.json", "json": [{ "name": "Ada", "age": "36" }, { "name": "Grace, Brewster", "age": "85" }] } },
+    { "id": "table-csv-to-html", "fixture": "people.csv", "run": ["--convert", "html"], "expect": { "file": "people.html", "contains": ["<table", "<td>Ada</td>"] } },
+    { "id": "table-csv-to-xlsx", "fixture": "people.csv", "run": ["--convert", "xlsx"], "expect": { "file": "people.xlsx", "zip_contains": ["xl/workbook.xml", "xl/worksheets/sheet1.xml"] } },
+
+    { "id": "archive-file-to-zip", "fixture": "blob.citrusdata", "run": ["--convert", "zip"], "expect": { "file": "blob.zip", "zip_contains": ["blob.citrusdata"] } },
+    { "id": "archive-folder-to-zip", "fixture": "folder/", "run": ["--convert", "zip"], "expect": { "file": "folder.zip", "zip_contains": ["folder/a.txt", "folder/sub/b.txt"] } },
+    { "id": "archive-folder-to-tar", "fixture": "folder/", "run": ["--convert", "tar"], "expect": { "file": "folder.tar", "tar_contains": ["folder/a.txt", "folder/sub/b.txt"] } },
+    { "id": "archive-folder-to-gz", "fixture": "folder/", "run": ["--convert", "gz"], "expect": { "file": "folder.tar.gz", "tar_contains": ["folder/a.txt"] } },
+    { "id": "archive-zip-extract", "fixture": "bundle.zip", "run": ["--convert", "extract"], "expect": { "file": "bundle/inner.txt", "contains": ["zipped"] } },
+
+    { "id": "image-png-to-jpg", "fixture": "dot.png", "run": ["--convert", "jpg"], "expect": { "file": "dot.jpg", "magic": "ffd8ff", "image_size": [64, 48] } },
+    { "id": "image-png-to-bmp", "fixture": "dot.png", "run": ["--convert", "bmp"], "expect": { "file": "dot.bmp", "magic": "424d", "image_size": [64, 48] } },
+    { "id": "image-png-to-gif", "fixture": "dot.png", "run": ["--convert", "gif"], "expect": { "file": "dot.gif", "magic": "474946", "image_size": [64, 48] } },
+    { "id": "image-png-to-tiff", "fixture": "dot.png", "run": ["--convert", "tiff"], "expect": { "file": "dot.tiff", "magic_any": ["49492a00", "4d4d002a"] } },
+    { "id": "image-png-to-webp", "fixture": "dot.png", "run": ["--convert", "webp"], "expect": { "file": "dot.webp", "magic": "52494646" } },
+    { "id": "image-png-to-pdf", "fixture": "dot.png", "run": ["--convert", "pdf"], "expect": { "file": "dot.pdf", "magic": "25504446", "pdf_pages": 1 } },
+    { "id": "image-tool-resize", "fixture": "dot.png", "run": ["--tool", "resize"], "expect": { "file": "dot small.png", "image_size": [32, 24] } },
+    { "id": "image-tool-rotate", "fixture": "dot.png", "run": ["--tool", "rotate"], "expect": { "file": "dot rotated.png", "image_size": [48, 64] } },
+    { "id": "image-tool-flip", "fixture": "dot.png", "run": ["--tool", "flip"], "expect": { "file": "dot flipped.png", "image_size": [64, 48] } },
+    { "id": "image-tool-gray", "fixture": "dot.png", "run": ["--tool", "gray"], "expect": { "file": "dot gray.png", "image_size": [64, 48] } },
+    { "id": "image-tool-strip", "fixture": "dot.png", "run": ["--tool", "strip"], "expect": { "file": "dot clean.png", "image_size": [64, 48] } },
+    { "id": "image-name-collision", "fixture": "dot.png", "before": ["dot.jpg"], "run": ["--convert", "jpg"], "expect": { "file": "dot 2.jpg", "magic": "ffd8ff" } },
+
+    { "id": "pdf-tool-split", "fixture": "two.pdf", "run": ["--tool", "split"], "expect": { "file": "two pages/two-001.pdf", "pdf_pages": 1 } },
+    { "id": "pdf-tool-rotate", "fixture": "two.pdf", "run": ["--tool", "rotate"], "expect": { "file": "two rotated.pdf", "pdf_pages": 2 } },
+    { "id": "pdf-tool-strip", "fixture": "two.pdf", "run": ["--tool", "strip"], "expect": { "file": "two clean.pdf", "pdf_pages": 2, "not_contains_bytes": ["Citrus Fixture Author"] } },
+    { "id": "pdf-to-txt", "fixture": "two.pdf", "run": ["--convert", "txt"], "expect": { "file": "two.txt", "contains": ["Page one", "Page two"] } },
+
+    { "id": "audio-wav-to-m4a", "fixture": "tone.wav", "requires": "ffmpeg", "run": ["--convert", "m4a"], "expect": { "file": "tone.m4a", "duration": [1.0, 0.15] } },
+    { "id": "audio-wav-to-mp3", "fixture": "tone.wav", "requires": "ffmpeg", "run": ["--convert", "mp3"], "expect": { "file": "tone.mp3", "duration": [1.0, 0.15] } },
+    { "id": "audio-wav-to-flac", "fixture": "tone.wav", "requires": "ffmpeg", "run": ["--convert", "flac"], "expect": { "file": "tone.flac", "magic": "664c6143" } },
+    { "id": "audio-tool-mono", "fixture": "tone.wav", "requires": "ffmpeg", "run": ["--tool", "mono"], "expect": { "file": "tone mono.m4a", "channels": 1 } },
+    { "id": "video-mp4-to-mov", "fixture": "clip.mp4", "requires": "ffmpeg", "run": ["--convert", "mov"], "expect": { "file": "clip.mov", "duration": [1.0, 0.2] } },
+    { "id": "video-mp4-to-gif", "fixture": "clip.mp4", "requires": "ffmpeg", "run": ["--convert", "gif"], "expect": { "file": "clip.gif", "magic": "474946" } },
+    { "id": "video-tool-audio", "fixture": "clip.mp4", "requires": "ffmpeg", "run": ["--tool", "audio"], "expect": { "file": "clip.m4a", "duration": [1.0, 0.2] } },
+    { "id": "video-tool-frame", "fixture": "clip.mp4", "requires": "ffmpeg", "run": ["--tool", "frame"], "expect": { "file": "clip frame.jpg", "magic": "ffd8ff" } },
+
+    { "id": "document-md-to-html", "fixture": "readme.md", "run": ["--convert", "html"], "expect": { "file": "readme.html", "contains": ["Citrus", "<"] } },
+    { "id": "document-md-to-txt", "fixture": "readme.md", "run": ["--convert", "txt"], "expect": { "file": "readme.txt", "contains": ["Citrus", "drop it"] } },
+    { "id": "document-md-to-docx", "fixture": "readme.md", "run": ["--convert", "docx"], "expect": { "file": "readme.docx", "zip_contains": ["word/document.xml"] } },
+
+    { "id": "unknown-id-fails", "fixture": "notes.txt", "run": ["--convert", "nope"], "expect": { "exit": 1 } },
+    { "id": "list-prints-kind", "fixture": "dot.png", "run": ["--list"], "expect": { "stdout_contains": ["Kind: Image", "Convert:", "Tools:", "Actions:"] } }
+  ]
+}

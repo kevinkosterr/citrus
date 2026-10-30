@@ -33,6 +33,11 @@ jobs:
       - name: Test
         run: swift test --skip-build 2>&1 | tee test-output.log
 
+      - name: Conformance (spec/conformance)
+        run: |
+          brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+          python3 scripts/conformance.py --cli .build/debug/Citrus
+
       - name: Upload test log
         if: failure()
         uses: actions/upload-artifact@v7

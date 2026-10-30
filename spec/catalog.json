@@ -1,0 +1,221 @@
+{
+  "$comment": "What every Citrus build offers. The macOS app is checked against this by Tests/CitrusTests/CatalogTests.swift, the Rust core embeds it. Entries without `platforms` are on every platform; `requires` names an optional helper that must be found for the slice to be enabled.",
+  "version": 1,
+  "platforms": ["macos", "windows", "linux"],
+  "kinds": [
+    { "id": "subtitle", "title": "Subtitles", "extensions": ["srt", "vtt"] },
+    { "id": "pdf", "title": "PDF", "extensions": ["pdf"] },
+    { "id": "archive", "title": "Archive", "extensions": ["zip", "tar", "gz", "tgz", "rar", "7z", "bz2", "xz"] },
+    { "id": "spreadsheet", "title": "Spreadsheet", "extensions": ["csv", "tsv", "xlsx", "xls", "ods", "numbers"] },
+    { "id": "slides", "title": "Slides", "extensions": ["pptx", "ppt", "key", "odp"] },
+    { "id": "document", "title": "Document", "extensions": ["docx", "doc", "pages", "rtf", "rtfd", "txt", "md", "markdown", "html", "htm", "epub", "odt", "textclipping", "webarchive"] },
+    { "id": "image", "title": "Image", "extensions": ["jpg", "jpeg", "png", "heic", "heif", "webp", "tiff", "tif", "gif", "bmp", "svg", "avif"] },
+    { "id": "video", "title": "Video", "extensions": ["mp4", "mov", "m4v", "mkv", "webm", "avi", "wmv", "mpg", "mpeg", "3gp"] },
+    { "id": "audio", "title": "Audio", "extensions": ["mp3", "m4a", "wav", "aiff", "aif", "flac", "ogg", "opus", "wma", "aac"] },
+    { "id": "folder", "title": "Folder", "extensions": [] },
+    { "id": "other", "title": "File", "extensions": [] }
+  ],
+  "converters": [
+    {
+      "id": "image",
+      "kinds": ["image"],
+      "omit_own_extension": true,
+      "formats": [
+        { "id": "jpg", "title": "JPG", "ext": "jpg", "symbol": "photo", "aliases": ["jpeg"] },
+        { "id": "png", "title": "PNG", "ext": "png", "symbol": "photo.on.rectangle" },
+        { "id": "webp", "title": "WebP", "ext": "webp", "symbol": "globe" },
+        { "id": "heic", "title": "HEIC", "ext": "heic", "symbol": "apple.logo" },
+        { "id": "tiff", "title": "TIFF", "ext": "tiff", "symbol": "doc.richtext" },
+        { "id": "avif", "title": "AVIF", "ext": "avif", "symbol": "a.square" },
+        { "id": "bmp", "title": "BMP", "ext": "bmp", "symbol": "square.grid.3x3" },
+        { "id": "gif", "title": "GIF", "ext": "gif", "symbol": "film" },
+        { "id": "pdf", "title": "PDF", "ext": "pdf", "symbol": "doc.text" }
+      ]
+    },
+    {
+      "id": "audio",
+      "kinds": ["audio"],
+      "omit_own_extension": true,
+      "formats": [
+        { "id": "mp3", "title": "MP3", "ext": "mp3", "symbol": "music.note", "requires": "ffmpeg" },
+        { "id": "m4a", "title": "M4A", "ext": "m4a", "symbol": "music.note.list" },
+        { "id": "wav", "title": "WAV", "ext": "wav", "symbol": "waveform" },
+        { "id": "flac", "title": "FLAC", "ext": "flac", "symbol": "waveform.badge.plus", "requires": "ffmpeg" },
+        { "id": "ogg", "title": "OGG", "ext": "ogg", "symbol": "circle.grid.cross", "requires": "ffmpeg" },
+        { "id": "opus", "title": "Opus", "ext": "opus", "symbol": "o.circle", "requires": "ffmpeg" },
+        { "id": "aiff", "title": "AIFF", "ext": "aiff", "symbol": "waveform.path" },
+        { "id": "wma", "title": "WMA", "ext": "wma", "symbol": "w.circle", "requires": "ffmpeg" }
+      ]
+    },
+    {
+      "id": "video",
+      "kinds": ["video"],
+      "omit_own_extension": true,
+      "formats": [
+        { "id": "mp4", "title": "MP4", "ext": "mp4", "symbol": "film" },
+        { "id": "mov", "title": "MOV", "ext": "mov", "symbol": "video" },
+        { "id": "mkv", "title": "MKV", "ext": "mkv", "symbol": "m.square", "requires": "ffmpeg" },
+        { "id": "webm", "title": "WebM", "ext": "webm", "symbol": "globe", "requires": "ffmpeg" },
+        { "id": "avi", "title": "AVI", "ext": "avi", "symbol": "a.square", "requires": "ffmpeg" },
+        { "id": "wmv", "title": "WMV", "ext": "wmv", "symbol": "w.square", "requires": "ffmpeg" },
+        { "id": "gif", "title": "GIF", "ext": "gif", "symbol": "photo.stack" },
+        { "id": "mp3", "title": "MP3", "ext": "mp3", "symbol": "music.note", "requires": "ffmpeg" },
+        { "id": "m4a", "title": "M4A", "ext": "m4a", "symbol": "music.note.list" }
+      ]
+    },
+    {
+      "id": "pdf",
+      "kinds": ["pdf"],
+      "omit_own_extension": false,
+      "formats": [
+        { "id": "docx", "title": "DOCX", "ext": "docx", "symbol": "doc.text" },
+        { "id": "pages", "title": "Pages", "ext": "pages", "symbol": "doc.append", "platforms": ["macos"], "requires": "pages" },
+        { "id": "pptx", "title": "PPTX", "ext": "pptx", "symbol": "rectangle.on.rectangle", "subtitle": "page per slide" },
+        { "id": "xlsx", "title": "XLSX", "ext": "xlsx", "symbol": "tablecells", "subtitle": "text rows" },
+        { "id": "jpg", "title": "JPG", "ext": "jpg", "symbol": "photo", "subtitle": "300 DPI" },
+        { "id": "png", "title": "PNG", "ext": "png", "symbol": "photo.on.rectangle", "subtitle": "300 DPI" },
+        { "id": "txt", "title": "TXT", "ext": "txt", "symbol": "text.alignleft" },
+        { "id": "md", "title": "Markdown", "ext": "md", "symbol": "number" },
+        { "id": "rtf", "title": "RTF", "ext": "rtf", "symbol": "doc.richtext" },
+        { "id": "html", "title": "HTML", "ext": "html", "symbol": "chevron.left.forwardslash.chevron.right" },
+        { "id": "epub", "title": "EPUB", "ext": "epub", "symbol": "book" }
+      ]
+    },
+    {
+      "id": "document",
+      "kinds": ["document"],
+      "omit_own_extension": true,
+      "formats": [
+        { "id": "docx", "title": "DOCX", "ext": "docx", "symbol": "doc.text" },
+        { "id": "pdf", "title": "PDF", "ext": "pdf", "symbol": "doc" },
+        { "id": "md", "title": "Markdown", "ext": "md", "symbol": "number", "aliases": ["markdown"] },
+        { "id": "txt", "title": "TXT", "ext": "txt", "symbol": "text.alignleft" },
+        { "id": "rtf", "title": "RTF", "ext": "rtf", "symbol": "doc.richtext" },
+        { "id": "html", "title": "HTML", "ext": "html", "symbol": "chevron.left.forwardslash.chevron.right", "aliases": ["htm"] },
+        { "id": "epub", "title": "EPUB", "ext": "epub", "symbol": "book" },
+        { "id": "odt", "title": "ODT", "ext": "odt", "symbol": "doc.plaintext" },
+        { "id": "pages", "title": "Pages", "ext": "pages", "symbol": "doc.append", "platforms": ["macos"], "requires": "pages" }
+      ]
+    },
+    {
+      "id": "spreadsheet",
+      "kinds": ["spreadsheet"],
+      "omit_own_extension": true,
+      "formats": [
+        { "id": "xlsx", "title": "XLSX", "ext": "xlsx", "symbol": "tablecells" },
+        { "id": "csv", "title": "CSV", "ext": "csv", "symbol": "list.bullet.rectangle" },
+        { "id": "tsv", "title": "TSV", "ext": "tsv", "symbol": "list.bullet.indent" },
+        { "id": "md", "title": "Markdown", "ext": "md", "symbol": "number", "subtitle": "table" },
+        { "id": "html", "title": "HTML", "ext": "html", "symbol": "chevron.left.forwardslash.chevron.right" },
+        { "id": "json", "title": "JSON", "ext": "json", "symbol": "curlybraces" },
+        { "id": "pdf", "title": "PDF", "ext": "pdf", "symbol": "doc" },
+        { "id": "numbers", "title": "Numbers", "ext": "numbers", "symbol": "tablecells.badge.ellipsis", "platforms": ["macos"], "requires": "numbers" }
+      ]
+    },
+    {
+      "id": "slides",
+      "kinds": ["slides"],
+      "omit_own_extension": true,
+      "formats": [
+        { "id": "pdf", "title": "PDF", "ext": "pdf", "symbol": "doc" },
+        { "id": "jpg", "title": "JPG", "ext": "jpg", "symbol": "photo", "subtitle": "slide per file" },
+        { "id": "png", "title": "PNG", "ext": "png", "symbol": "photo.on.rectangle", "subtitle": "slide per file" },
+        { "id": "pptx", "title": "PPTX", "ext": "pptx", "symbol": "rectangle.on.rectangle" },
+        { "id": "key", "title": "Keynote", "ext": "key", "symbol": "play.rectangle", "platforms": ["macos"], "requires": "keynote" }
+      ]
+    },
+    {
+      "id": "subtitle",
+      "kinds": ["subtitle"],
+      "omit_own_extension": true,
+      "formats": [
+        { "id": "srt", "title": "SRT", "ext": "srt", "symbol": "captions.bubble" },
+        { "id": "vtt", "title": "VTT", "ext": "vtt", "symbol": "globe" },
+        { "id": "txt", "title": "TXT", "ext": "txt", "symbol": "text.alignleft", "subtitle": "text only" }
+      ]
+    },
+    {
+      "id": "archive",
+      "kinds": ["archive", "folder", "other"],
+      "omit_own_extension": true,
+      "formats": [
+        { "id": "extract", "title": "Extract", "ext": "", "symbol": "shippingbox.and.arrow.backward", "only_kinds": ["archive"] },
+        { "id": "zip", "title": "ZIP", "ext": "zip", "symbol": "doc.zipper" },
+        { "id": "tar", "title": "TAR", "ext": "tar", "symbol": "archivebox" },
+        { "id": "gz", "title": "GZIP", "ext": "gz", "symbol": "arrow.down.right.and.arrow.up.left", "aliases": ["tgz"] }
+      ]
+    }
+  ],
+  "tools": {
+    "image": [
+      { "id": "crop", "title": "Crop", "symbol": "crop", "editor": true },
+      { "id": "compress", "title": "Compress", "symbol": "arrow.down.right.and.arrow.up.left", "suffix": " compressed" },
+      { "id": "resize", "title": "Resize ½", "symbol": "arrow.down.left.and.arrow.up.right.rectangle", "suffix": " small" },
+      { "id": "rotate", "title": "Rotate 90°", "symbol": "rotate.right", "suffix": " rotated" },
+      { "id": "flip", "title": "Flip", "symbol": "arrow.left.and.right.righttriangle.left.righttriangle.right", "suffix": " flipped" },
+      { "id": "gray", "title": "Grayscale", "symbol": "circle.lefthalf.filled", "suffix": " gray" },
+      { "id": "nobg", "title": "Remove BG", "symbol": "person.crop.rectangle.badge.plus", "suffix": " cutout", "requires": "segmentation" },
+      { "id": "background", "title": "Add background", "symbol": "rectangle.fill.on.rectangle.fill", "editor": true },
+      { "id": "ocr", "title": "OCR text", "symbol": "doc.text.magnifyingglass", "requires": "ocr" },
+      { "id": "combine", "title": "Combine to PDF", "symbol": "doc.on.doc", "min_files": 2, "suffix": " combined" },
+      { "id": "strip", "title": "Strip metadata", "symbol": "eye.slash", "suffix": " clean" }
+    ],
+    "pdf": [
+      { "id": "merge", "title": "Merge", "symbol": "square.stack.3d.down.right", "min_files": 2, "suffix": " merged" },
+      { "id": "split", "title": "Split pages", "symbol": "square.split.2x1" },
+      { "id": "compress", "title": "Compress", "symbol": "arrow.down.right.and.arrow.up.left", "suffix": " compressed" },
+      { "id": "images", "title": "Extract text", "symbol": "text.viewfinder" },
+      { "id": "rotate", "title": "Rotate 90°", "symbol": "rotate.right", "suffix": " rotated" },
+      { "id": "ocr", "title": "OCR text", "symbol": "doc.text.magnifyingglass", "requires": "ocr" },
+      { "id": "password", "title": "Password…", "symbol": "lock.doc", "editor": true, "suffix": " locked" },
+      { "id": "unlock", "title": "Remove password", "symbol": "lock.open.doc", "editor": true, "suffix": " unlocked" },
+      { "id": "strip", "title": "Strip metadata", "symbol": "eye.slash", "suffix": " clean" }
+    ],
+    "video": [
+      { "id": "trim", "title": "Trim", "symbol": "scissors", "editor": true },
+      { "id": "compress", "title": "Compress", "symbol": "arrow.down.right.and.arrow.up.left" },
+      { "id": "audio", "title": "Extract audio", "symbol": "music.note" },
+      { "id": "mute", "title": "Mute", "symbol": "speaker.slash" },
+      { "id": "frame", "title": "Thumbnail", "symbol": "photo" },
+      { "id": "rotate", "title": "Rotate 90°", "symbol": "rotate.right" },
+      { "id": "strip", "title": "Strip metadata", "symbol": "eye.slash" }
+    ],
+    "audio": [
+      { "id": "trim", "title": "Trim", "symbol": "scissors", "editor": true },
+      { "id": "compress", "title": "Compress", "symbol": "arrow.down.right.and.arrow.up.left", "subtitle": "AAC 96k" },
+      { "id": "mono", "title": "Mono", "symbol": "speaker.wave.1" },
+      { "id": "normalize", "title": "Normalize", "symbol": "waveform.badge.plus", "requires": "ffmpeg" },
+      { "id": "strip", "title": "Strip metadata", "symbol": "eye.slash" }
+    ]
+  },
+  "actions": [
+    { "id": "airdrop", "title": "AirDrop", "symbol": "airplayaudio", "platforms": ["macos"] },
+    { "id": "localsend", "title": "LocalSend", "subtitle": "nearby", "symbol": "wifi", "nested": "devices" },
+    { "id": "float", "title": "Float", "subtitle": "shelf", "symbol": "tray.and.arrow.down" },
+    { "id": "copy", "title": "Copy", "symbol": "doc.on.doc" },
+    { "id": "move", "title": "Move…", "symbol": "folder.badge.plus" },
+    { "id": "path", "title": "Copy Path", "symbol": "text.quote" },
+    { "id": "terminal", "title": "Terminal", "symbol": "terminal" },
+    { "id": "reveal", "title": "Reveal", "symbol": "magnifyingglass" },
+    { "id": "trash", "title": "Trash", "symbol": "trash" }
+  ],
+  "wheels": [
+    { "id": "convert", "title": "Convert", "default_modifier": { "macos": "shift", "windows": "shift", "linux": "shift" } },
+    { "id": "tools", "title": "Tools", "default_modifier": { "macos": "command", "windows": "control", "linux": "control" } },
+    { "id": "actions", "title": "Actions", "default_modifier": { "macos": "control", "windows": "alt", "linux": "alt" } }
+  ],
+  "samples": [
+    { "file": "sample.svg", "kind": "image", "convert": ["jpg", "png", "webp", "heic", "tiff", "avif", "bmp", "gif", "pdf"] },
+    { "file": "sample.jpeg", "kind": "image", "convert": ["png", "webp", "heic", "tiff", "avif", "bmp", "gif", "pdf"] },
+    { "file": "sample.aac", "kind": "audio", "convert": ["mp3", "m4a", "wav", "flac", "ogg", "opus", "aiff", "wma"] },
+    { "file": "sample.m4v", "kind": "video", "convert": ["mp4", "mov", "mkv", "webm", "avi", "wmv", "gif", "mp3", "m4a"] },
+    { "file": "sample.pdf", "kind": "pdf", "convert": ["docx", "pages", "pptx", "xlsx", "jpg", "png", "txt", "md", "rtf", "html", "epub"] },
+    { "file": "sample.markdown", "kind": "document", "convert": ["docx", "pdf", "txt", "rtf", "html", "epub", "odt", "pages"] },
+    { "file": "sample.csv", "kind": "spreadsheet", "convert": ["xlsx", "tsv", "md", "html", "json", "pdf", "numbers"] },
+    { "file": "sample.ppt", "kind": "slides", "convert": ["pdf", "jpg", "png", "pptx", "key"] },
+    { "file": "sample.srt", "kind": "subtitle", "convert": ["vtt", "txt"] },
+    { "file": "sample.rar", "kind": "archive", "convert": ["extract", "zip", "tar", "gz"] },
+    { "file": "sample.tgz", "kind": "archive", "convert": ["extract", "zip", "tar"] },
+    { "file": "sample.citrusunknown", "kind": "other", "convert": ["zip", "tar", "gz"] }
+  ]
+}
