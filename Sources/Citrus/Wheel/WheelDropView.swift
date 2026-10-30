@@ -19,6 +19,40 @@ final class WheelDropView: NSView {
 
     override var isFlipped: Bool { true }
 
+    // MARK: Clicking (nested wheels)
+
+    /// The first click on a window that is not key would otherwise only bring it forward.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {}
+
+    override func mouseUp(with event: NSEvent) {
+        guard model.clickMode else { return super.mouseUp(with: event) }
+        pick(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for a in trackingAreas { removeTrackingArea(a) }
+        // .activeAlways: Citrus is a background agent, so the wheel is hovered while another app is active.
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard model.clickMode else { return }
+        model.highlighted = sliceIndex(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if model.clickMode { model.highlighted = nil }
+    }
+
+    /// Re-reads the slice under the mouse, after the slices changed under it.
+    func refreshHighlightUnderCursor() {
+        guard model.clickMode, let window else { return }
+        model.highlighted = sliceIndex(at: convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil))
+    }
+
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { update(sender) }
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { update(sender) }
     override func draggingExited(_ sender: NSDraggingInfo?) { model.highlighted = nil }

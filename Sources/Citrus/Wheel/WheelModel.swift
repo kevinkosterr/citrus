@@ -2,12 +2,15 @@ import AppKit
 
 enum WheelKind: String {
     case convert, tools, actions
+    /// The nested wheel a slice can open: its items arrive over time (LocalSend devices).
+    case devices
 
     var title: String {
         switch self {
         case .convert: return "Convert"
         case .tools: return "Tools"
         case .actions: return "Actions"
+        case .devices: return "Send to"
         }
     }
     /// The wheels are told apart by their hub label, not by colour: the accent is always citrus.
@@ -17,6 +20,7 @@ enum WheelKind: String {
         case .convert: return "arrow.triangle.2.circlepath"
         case .tools: return "wrench.and.screwdriver"
         case .actions: return "bolt"
+        case .devices: return "antenna.radiowaves.left.and.right"
         }
     }
 }
@@ -49,11 +53,18 @@ struct WheelItem: Identifiable {
     let symbol: String
     /// nil = available; otherwise a short reason the slice is greyed out.
     let disabledReason: String?
+    /// When set, picking the slice keeps the wheel open and swaps its slices for the ones the
+    /// stream yields (a nested wheel) instead of running `perform`.
+    let nested: (([URL]) -> AsyncStream<[WheelItem]>)?
+    /// Called once when a nested wheel opened by this slice closes, however it closes.
+    let onClose: (() -> Void)?
     let perform: ([URL]) async throws -> Void
 
-    init(id: String, title: String, subtitle: String? = nil, symbol: String, disabledReason: String? = nil, perform: @escaping ([URL]) async throws -> Void) {
+    init(id: String, title: String, subtitle: String? = nil, symbol: String, disabledReason: String? = nil,
+         nested: (([URL]) -> AsyncStream<[WheelItem]>)? = nil, onClose: (() -> Void)? = nil,
+         perform: @escaping ([URL]) async throws -> Void) {
         self.id = id; self.title = title; self.subtitle = subtitle; self.symbol = symbol
-        self.disabledReason = disabledReason; self.perform = perform
+        self.disabledReason = disabledReason; self.nested = nested; self.onClose = onClose; self.perform = perform
     }
 }
 
@@ -70,6 +81,7 @@ enum WheelBuilder {
         case .convert: items = ConverterRegistry.wheelItems(for: urls)
         case .tools: items = ToolRegistry.wheelItems(for: urls)
         case .actions: items = ActionRegistry.wheelItems(for: urls)
+        case .devices: items = []   // filled by the slice that opens it
         }
         return WheelSpec(kind: kind, items: items, urls: urls)
     }

@@ -10,12 +10,23 @@ final class WheelViewModel: ObservableObject {
     /// Set while `--demo` renders to a PNG: Liquid Glass samples the screen behind the window,
     /// so an offscreen render of it comes out empty and the frosted material is drawn instead.
     @Published var snapshotting = false
+    /// A nested wheel is picked by clicking: the drag that opened the first wheel has ended.
+    @Published var clickMode = false
+    /// Shown in the hub while a nested wheel has no slices yet ("Searching…").
+    @Published var hubStatus: String?
 
     func load(_ spec: WheelSpec) {
         items = spec.items
         kind = spec.kind
         urls = spec.urls
         highlighted = nil
+    }
+
+    /// Swaps the slices and keeps the highlight on the same item, wherever it moved to.
+    func replaceItems(_ new: [WheelItem]) {
+        let id = highlighted.flatMap { $0 < items.count ? items[$0].id : nil }
+        items = new
+        highlighted = id.flatMap { id in new.firstIndex { $0.id == id } }
     }
 }
 
@@ -100,7 +111,17 @@ struct RadialWheelView: View {
                     .tracking(1.5)
             }
             .opacity(0.85)
-            if model.keyboardMode {
+            if model.items.isEmpty, let status = model.hubStatus {
+                HStack(spacing: 4) {
+                    if status.hasSuffix("…") { ProgressView().controlSize(.mini) }
+                    Text(status).font(.system(size: 9, weight: .medium))
+                }
+                .padding(.top, 2)
+            } else if model.clickMode {
+                Text("click a device · esc cancel")
+                    .font(.system(size: 8, weight: .medium))
+                    .opacity(0.7)
+            } else if model.keyboardMode {
                 Text("← → choose · ⏎ apply")
                     .font(.system(size: 8, weight: .medium))
                     .opacity(0.7)

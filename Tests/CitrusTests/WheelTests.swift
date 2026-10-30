@@ -59,7 +59,8 @@ extension Serial {
         @Test func wheelKindsHaveTitlesAndSymbols() {
             #expect(WheelKind.convert.title == "Convert")
             #expect(WheelKind(rawValue: "tools") == .tools)
-            for k in [WheelKind.convert, .tools, .actions] { #expect(!k.symbol.isEmpty) }
+            for k in [WheelKind.convert, .tools, .actions, .devices] { #expect(!k.symbol.isEmpty) }
+            #expect(WheelBuilder.build(kind: .devices, urls: [URL(fileURLWithPath: "/a")]).items.isEmpty)
         }
     }
 
@@ -176,6 +177,73 @@ extension Serial {
             key(48); #expect(switched == [.tools])                // Tab
             key(48, shift: true); #expect(switched == [.tools, .actions], "Shift-Tab goes backwards")
             key(53); #expect(!panel.isVisible)                   // Escape
+        }
+
+        @MainActor
+        @Test func nestedWheelSwapsItemsKeepsHighlightAndClosesOnce() async throws {
+            let panel = WheelPanel()
+            var picked: [String] = []
+            var closed = 0
+            var terminated = false
+            let (stream, cont) = AsyncStream<[WheelItem]>.makeStream()
+            cont.onTermination = { _ in terminated = true }
+            panel.onClose = { closed += 1 }
+            panel.present(spec: WheelSpec(kind: .actions, items: [WheelItem(id: "x", title: "X", symbol: "s") { _ in }], urls: []), at: NSPoint(x: 500, y: 500)) { _ in }
+            // What WheelController.openNested does to the panel.
+            panel.swap(spec: WheelSpec(kind: .devices, items: [], urls: [])) { picked.append($0.id) }
+            panel.model.clickMode = true; panel.model.keyboardMode = true; panel.model.hubStatus = "Searching…"
+            panel.makeKeyAndOrderFront(nil)
+            #expect(panel.model.kind == .devices); #expect(panel.isVisible); #expect(panel.model.items.isEmpty)
+            func dev(_ id: String) -> WheelItem { WheelItem(id: id, title: id, symbol: "iphone") { _ in } }
+            panel.model.replaceItems([dev("a"), dev("b")])
+            #expect(panel.model.items.map(\.id) == ["a", "b"])
+            panel.model.highlighted = 1
+            panel.model.replaceItems([dev("c"), dev("b"), dev("a")])
+            #expect(panel.model.highlighted == 1, "still on b")
+            panel.model.highlighted = 0
+            panel.model.replaceItems([dev("b")])
+            #expect(panel.model.highlighted == nil, "c went away")
+            // A click on slice 0 picks it.
+            let drop = panel.contentView as! WheelDropView
+            let c = WheelPanel.size / 2, r: CGFloat = 130
+            let p = drop.convert(NSPoint(x: c, y: c - r), to: nil)
+            let up = NSEvent.mouseEvent(with: .leftMouseUp, location: p, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)!
+            drop.mouseUp(with: up)
+            #expect(picked == ["b"])
+            // Tab and modifiers do not switch wheels here.
+            var switched = 0
+            panel.onSwitch = { _ in switched += 1 }
+            let tab = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 48)!
+            panel.keyDown(with: tab)
+            #expect(switched == 0)
+            // Escape closes once.
+            let esc = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 53)!
+            panel.keyDown(with: esc)
+            #expect(!panel.isVisible); #expect(closed == 1)
+            cont.finish()
+            _ = stream
+            #expect(terminated)
+        }
+
+        @MainActor
+        @Test func controllerOpensNestedWheelsAndClosesThem() async throws {
+            var closed = 0
+            let (stream, cont) = AsyncStream<[WheelItem]>.makeStream()
+            let item = WheelItem(id: "n", title: "N", symbol: "wifi", nested: { _ in stream }, onClose: { closed += 1 }) { _ in }
+            let ctl = WheelController.shared
+            ctl.showDevicesForDemo(urls: [], items: [], at: NSPoint(x: 400, y: 400))   // exercises the same path
+            ctl.dismiss()
+            ctl.show(kind: .actions, urls: [], at: NSPoint(x: 400, y: 400), keyboard: true)
+            ctl.openNestedForTesting(item, urls: [])
+            cont.yield([WheelItem(id: "d", title: "D", symbol: "iphone") { _ in }])
+            for _ in 0..<100 where ctl.demoNestedItemIDs != ["d"] { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(ctl.demoNestedItemIDs == ["d"])
+            ctl.dismiss()
+            for _ in 0..<100 where closed != 1 { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(closed == 1)
+            #expect(ctl.demoNestedItemIDs == nil, "nothing nested after dismiss")
+            ctl.dismiss()
+            #expect(closed == 1, "closing again does nothing")
         }
 
         @MainActor
