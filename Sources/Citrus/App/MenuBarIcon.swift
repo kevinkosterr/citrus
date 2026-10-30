@@ -14,12 +14,16 @@ enum MenuBarIcon {
         return img
     }()
 
-    /// Draws the wedge into `rect` (flipped coordinates, origin top-left), apex at the top.
+    /// Draws the wedge into `rect` (flipped coordinates, origin top-left), apex at the top,
+    /// tilted 12° counterclockwise like the logo.
     static func draw(in rect: NSRect) {
         let s = rect.height
-        let apex = NSPoint(x: rect.midX, y: rect.minY + s * 0.13)
         let radius = min(s * 0.76, rect.width * 0.69)
-        let start: CGFloat = 45, end: CGFloat = 135   // sweep through 90° = straight down
+        let tilt: CGFloat = 12
+        let start: CGFloat = 45 - tilt, end: CGFloat = 135 - tilt   // sweep through 90° - tilt
+        // Shift the apex so the tilted arc ends sit evenly around the middle.
+        let shift = radius * (cos(start * .pi / 180) + cos(end * .pi / 180)) / 2
+        let apex = NSPoint(x: rect.midX - shift, y: rect.minY + s * 0.13)
 
         NSColor.black.setFill()
         NSColor.black.setStroke()
