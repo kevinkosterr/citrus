@@ -1,0 +1,18 @@
+[package]
+name = "citrus-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+citrus-core = { version = "0.1.0", path = "../citrus-core" }
+citrus-localsend = { version = "0.1.0", path = "../citrus-localsend" }
+citrus-platform = { version = "0.1.0", path = "../citrus-platform" }
+eframe = "0.36"
+egui = "0.36"
+egui-phosphor = "0.14.0"
+image = "0.25.10"
+rfd = "0.17.2"
+toml = "1.1.8"
+tray-icon = { version = "0.26.1", default-features = false, features = ["ksni"] }

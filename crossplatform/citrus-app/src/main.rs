@@ -1,0 +1,66 @@
+//! Citrus for Windows and Linux: drag a file, hold a key, drop it on a slice.
+//!
+//!   citrus-app                         run in the tray
+//!   citrus-app --wheel <kind> <file>…  open a wheel on files (file manager menu entries call this)
+//!   citrus-app --demo <file> <kind> <snapshot.png>   render a wheel to a PNG and quit
+//!
+//! The headless commands (`--convert`, `--tool`, `--list`) are the `citrus` CLI.
+
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+mod app;
+mod icons;
+mod instance;
+mod jobs;
+mod settings_view;
+mod tray;
+mod wheel;
+
+use citrus_core::WheelKind;
+use std::path::PathBuf;
+
+fn kind(s: &str) -> WheelKind {
+    WheelKind::ALL.into_iter().find(|k| k.id() == s).unwrap_or(WheelKind::Convert)
+}
+
+fn main() -> eframe::Result {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut options = app::Options { demo: None, wheel: None };
+    match args.first().map(String::as_str) {
+        Some("--demo") if args.len() >= 4 => options.demo = Some((PathBuf::from(&args[1]), kind(&args[2]), PathBuf::from(&args[3]))),
+        Some("--wheel") if args.len() >= 3 => options.wheel = Some((kind(&args[1]), args[2..].iter().map(PathBuf::from).collect())),
+        Some("--background") | None => {}
+        Some(other) => {
+            eprintln!("Unknown option {other}. Use the `citrus` command for --convert, --tool and --list.");
+            std::process::exit(2);
+        }
+    }
+    // Hand the request to a Citrus that is already running.
+    if options.demo.is_none() {
+        let handed = match &options.wheel {
+            Some((k, files)) => instance::forward(Some(*k), files),
+            None => instance::forward(None, &[]),
+        };
+        if handed {
+            return Ok(());
+        }
+        let _ = citrus_platform::shell::install();
+    }
+    if citrus_core::settings::current().launch_at_login && !citrus_platform::autostart::is_enabled() && options.demo.is_none() {
+        let _ = citrus_platform::autostart::set(true);
+    }
+    let visible = options.demo.is_some() || options.wheel.is_some() || citrus_platform::session() == citrus_platform::Session::Wayland;
+    let viewport = egui::ViewportBuilder::default()
+        .with_title("Citrus")
+        .with_app_id("org.citrus_app.Citrus")
+        .with_decorations(false)
+        .with_transparent(true)
+        .with_always_on_top()
+        .with_taskbar(false)
+        .with_resizable(false)
+        .with_visible(visible)
+        .with_drag_and_drop(true)
+        .with_inner_size([wheel::SIZE, wheel::SIZE]);
+    let native = eframe::NativeOptions { viewport, ..Default::default() };
+    eframe::run_native("Citrus", native, Box::new(move |cc| Ok(Box::new(app::CitrusApp::new(cc, options)))))
+}

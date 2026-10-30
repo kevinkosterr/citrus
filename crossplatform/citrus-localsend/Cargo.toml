@@ -1,0 +1,16 @@
+[package]
+name = "citrus-localsend"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+citrus-core = { version = "0.1.0", path = "../citrus-core" }
+getrandom = "0.4.3"
+if-addrs = "0.15.0"
+mime_guess = "2.0.5"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+socket2 = { version = "0.6.5", features = ["all"] }
+ureq = { version = "3.5.0", default-features = false, features = ["rustls", "json"] }
