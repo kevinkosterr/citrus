@@ -18,12 +18,15 @@
 Citrus turns a file into the format you need without opening an app, uploading anything, or
 breaking your flow. It is an open-source alternative to [Tangerine](https://tangerineformac.com/):
 the same idea (radial menus that appear around a file while you drag it) with its own look and
-an open implementation built on Apple's frameworks.
+an open implementation built on Apple's frameworks. On macOS 26 and later the wheel is a
+Liquid Glass ring that lets your desktop show through. Besides converting, it can hand files to
+any phone or PC on your network through [LocalSend](#send-with-localsend), not only to Apple
+devices over AirDrop.
 
 <p align="center">
-<img src=".github/docs/wheel.png" width="260" alt="Convert wheel in dark mode">
-<img src=".github/docs/wheel-tools.png" width="260" alt="Tools wheel in light mode">
-<img src=".github/docs/wheel-actions.png" width="260" alt="Actions wheel in dark mode">
+<img src=".github/docs/wheel.png" width="260" alt="Convert wheel on Liquid Glass in dark mode">
+<img src=".github/docs/wheel-tools.png" width="260" alt="Tools wheel on Liquid Glass in light mode">
+<img src=".github/docs/wheel-actions.png" width="260" alt="Actions wheel with the LocalSend slice, in dark mode">
 </p>
 
 | While dragging a file… | …a wheel appears |
