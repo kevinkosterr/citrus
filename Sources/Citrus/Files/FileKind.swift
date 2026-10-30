@@ -36,6 +36,7 @@ extension URL {
         case "csv", "tsv", "xlsx", "xls", "ods", "numbers": return .spreadsheet
         case "pptx", "ppt", "key", "odp": return .slides
         case "docx", "doc", "pages", "rtf", "rtfd", "txt", "md", "markdown", "html", "htm", "epub", "odt", "textclipping", "webarchive": return .document
+        case "mkv": return .video   // macOS has no system type for Matroska
         default: break
         }
         guard let t = utType else { return .other }
