@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run spec/conformance/cases.json against any Citrus CLI.
 
-    python3 scripts/conformance.py --cli .build/debug/Citrus            # macOS app binary
+    python3 scripts/conformance.py --cli macos/.build/debug/Citrus           # macOS app binary
     python3 scripts/conformance.py --cli crossplatform/target/debug/citrus
 
 Fixtures are made here with the standard library (and ffmpeg for media), so the repo carries no

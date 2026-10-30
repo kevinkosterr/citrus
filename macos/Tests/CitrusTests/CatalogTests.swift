@@ -18,7 +18,7 @@ extension Serial {
 
         private let catalog: Catalog = {
             let url = URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
                 .appendingPathComponent("spec/catalog.json")
             return try! JSONDecoder().decode(Catalog.self, from: Data(contentsOf: url))
         }()

@@ -1,6 +1,6 @@
 // Renders the Citrus app icon to Support/AppIcon.icns: the grapefruit wedge from
 // Support/Logo.svg on a macOS-style rounded square.
-// Usage: swift scripts/make-icon.swift Support/AppIcon.icns
+// Usage, from macos/: swift scripts/make-icon.swift Support/AppIcon.icns
 import AppKit
 
 let out = URL(fileURLWithPath: CommandLine.arguments[1])

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Support/Logo.svg" width="140" alt="Citrus logo: a grapefruit wedge">
+  <img src="macos/Support/Logo.svg" width="140" alt="Citrus logo: a grapefruit wedge">
 </p>
 
 <h1 align="center">Citrus</h1>
@@ -60,10 +60,11 @@ for local network access once. Set the name other devices see, and the port, in 
 ## Building
 
 Requires macOS 14 Sonoma or later and Xcode 15+. Citrus is a plain SwiftPM executable; there is
-no Xcode project. `scripts/bundle.sh` wraps the binary into an `.app` bundle.
+no Xcode project. It lives in `macos/`, next to the Windows and Linux port in `crossplatform/`, and
+every command below runs from there. `scripts/bundle.sh` wraps the binary into an `.app` bundle.
 
 ```bash
-git clone https://github.com/kevinkosterr/citrus && cd citrus
+git clone https://github.com/kevinkosterr/citrus && cd citrus/macos
 make app          # release build → build/Citrus.app
 make run          # make app && open build/Citrus.app
 ```
@@ -114,7 +115,7 @@ screen captures of the live wheel instead.
 
 ### Running the tests
 
-The unit tests live in `Tests/CitrusTests` and run with the standard Swift Package Manager command:
+The unit tests live in `macos/Tests/CitrusTests` and run with the standard Swift Package Manager command:
 
 ```bash
 swift test

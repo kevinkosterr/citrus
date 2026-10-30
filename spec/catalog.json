@@ -1,5 +1,5 @@
 {
-  "$comment": "What every Citrus build offers. The macOS app is checked against this by Tests/CitrusTests/CatalogTests.swift, the Rust core embeds it. Entries without `platforms` are on every platform; `requires` names an optional helper that must be found for the slice to be enabled.",
+  "$comment": "What every Citrus build offers. The macOS app is checked against this by macos/Tests/CitrusTests/CatalogTests.swift, the Rust core embeds it. Entries without `platforms` are on every platform; `requires` names an optional helper that must be found for the slice to be enabled.",
   "version": 1,
   "platforms": ["macos", "windows", "linux"],
   "kinds": [
