@@ -30,7 +30,7 @@ an open implementation built on Apple's frameworks.
 | --- | --- |
 | hold **⇧ Shift** | **Convert** – target formats for that kind of file |
 | hold **⌘ Command** | **Tools** – crop, trim, compress, split, merge, remove background… |
-| hold **⌃ Control** | **Actions** – AirDrop, Float, Copy, Move, Copy Path, Terminal, Reveal, Trash |
+| hold **⌃ Control** | **Actions** – AirDrop, LocalSend, Float, Copy, Move, Copy Path, Terminal, Reveal, Trash |
 
 Output is always a new copy beside the original (or in a folder picked in Settings). Keys can
 be remapped in Settings. No Accessibility or Input Monitoring permission is needed. Citrus opens
@@ -39,6 +39,26 @@ at login by default; turn that off in Settings › General.
 Select files in Finder and press **⌃ Return** to open the same wheel without a mouse: arrow keys
 choose, Return applies, Tab or the Tools/Actions key switches wheels, Escape cancels. The key
 can be changed or turned off in Settings › Keys.
+
+## Send with LocalSend
+
+<p align="center">
+<img src=".github/docs/wheel-devices.png" width="260" alt="Send to wheel listing nearby LocalSend devices">
+</p>
+
+AirDrop only reaches Apple devices. The **LocalSend** slice of the Actions wheel sends files to
+any phone or computer running [LocalSend](https://localsend.org) (Android, Windows, Linux, iOS)
+over your own network. Drop on it and the wheel turns into a wheel of nearby devices; click one
+and the other side asks whether to accept. Progress shows in the usual toast, where ✕ cancels the
+transfer. Folders are sent as their files. Citrus only sends and never receives files; macOS asks
+for local network access once. Set the name other devices see, and the port, in Settings › LocalSend.
+
+Headless, the same works from the command line:
+
+```bash
+.build/debug/Citrus --localsend-devices          # list devices on the network (4 s)
+.build/debug/Citrus --localsend-send 192.168.1.20 photo.heic clip.mp4
+```
 
 ## What it converts
 
@@ -117,6 +137,7 @@ the display:
 ```bash
 scripts/bundle.sh debug
 build/Citrus.app/Contents/MacOS/Citrus --demo photo.heic tools
+build/Citrus.app/Contents/MacOS/Citrus --demo photo.heic devices   # the Send to wheel, with made-up devices
 ```
 
 Add a PNG path as the last argument to save a snapshot and quit; set `CITRUS_APPEARANCE=light`
@@ -136,8 +157,9 @@ swift test
 
 The suite builds its own fixtures (images, PDFs, WAV and MP4 files, decks, archives) on the fly, so
 it needs nothing besides Xcode. It exercises every converter and tool, the wheel's geometry and
-keyboard mode, the job queue and the headless command line, which it drives through the freshly built
-`.build/debug/Citrus` binary. Tests that depend on optional software (ffmpeg, Pages, Numbers,
+keyboard mode, nested wheels, the job queue, the LocalSend protocol (parser, listener and a complete
+send against a fake receiver on loopback) and the headless command line, which it drives through the
+freshly built `.build/debug/Citrus` binary. Tests that depend on optional software (ffmpeg, Pages, Numbers,
 Keynote, LibreOffice) adapt to what is installed, so a run passes with or without them. To run a
 single group:
 
