@@ -17,6 +17,8 @@
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>NSHumanReadableCopyright</key><string>MIT License</string>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSLocalNetworkUsageDescription</key><string>Citrus looks for LocalSend devices on your network so you can send files to them.</string>
+    <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
     <key>NSAppleEventsUsageDescription</key><string>Citrus asks Terminal to open at a file's location, and Pages, Numbers, Keynote, PowerPoint or Excel to export documents only those apps can read.</string>
 </dict>
 </plist>

@@ -45,6 +45,14 @@ final class Preferences: ObservableObject {
     /// Open Citrus when you log in. On by default: the first launch registers the login item,
     /// after that the toggle mirrors what macOS reports, so a change made in System Settings sticks.
     @Published var launchAtLogin: Bool { didSet { d.set(launchAtLogin, forKey: "launchAtLogin"); applyLaunchAtLogin() } }
+    /// The name other LocalSend apps see; empty means this Mac's name.
+    @Published var localSendAlias: String { didSet { d.set(localSendAlias, forKey: "localSendAlias") } }
+    /// The port other LocalSend apps listen on (and the one Citrus prefers for its own listener).
+    @Published var localSendPort: Int { didSet { d.set(localSendPort, forKey: "localSendPort") } }
+    /// Whether this Mac shows up in other LocalSend apps' Nearby devices. Off, Citrus only looks.
+    @Published var localSendVisible: Bool { didSet { d.set(localSendVisible, forKey: "localSendVisible") } }
+    /// A random id, made once, so peers can tell Citrus apart and Citrus ignores its own announcements.
+    let localSendFingerprint: String
 
     private init() {
         convertModifier = ModifierChoice(rawValue: d.string(forKey: "convertModifier") ?? "") ?? .shift
@@ -56,6 +64,16 @@ final class Preferences: ObservableObject {
         outputFolder = d.string(forKey: "outputFolder") ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first!.path
         ffmpegPath = d.string(forKey: "ffmpegPath") ?? ""
         imageQuality = d.object(forKey: "imageQuality") as? Double ?? 0.85
+        localSendAlias = d.string(forKey: "localSendAlias") ?? ""
+        let port = d.integer(forKey: "localSendPort")
+        localSendPort = (1024...65535).contains(port) ? port : Int(LocalSend.defaultPort)
+        localSendVisible = d.object(forKey: "localSendVisible") as? Bool ?? true
+        if let f = d.string(forKey: "localSendFingerprint"), !f.isEmpty {
+            localSendFingerprint = f
+        } else {
+            localSendFingerprint = LocalSend.randomFingerprint()
+            d.set(localSendFingerprint, forKey: "localSendFingerprint")
+        }
         if d.object(forKey: "launchAtLogin") == nil {
             launchAtLogin = true
             d.set(true, forKey: "launchAtLogin")

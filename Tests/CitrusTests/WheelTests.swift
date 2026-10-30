@@ -68,7 +68,7 @@ extension Serial {
         @Test func actionsAreAlwaysAvailableWhateverIsDragged() {
             for u in [URL(fileURLWithPath: "/a.png"), dir, URL(fileURLWithPath: "/a.unknownthing")] {
                 let items = ActionRegistry.wheelItems(for: [u])
-                #expect(items.map(\.id) == ["airdrop", "float", "copy", "move", "path", "terminal", "reveal", "trash"])
+                #expect(items.map(\.id) == ["airdrop", "localsend", "float", "copy", "move", "path", "terminal", "reveal", "trash"])
                 #expect(items.allSatisfy { $0.disabledReason == nil })
             }
         }

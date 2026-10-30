@@ -12,6 +12,8 @@ enum ActionRegistry {
                     svc.perform(withItems: urls)
                 }
             },
+            WheelItem(id: "localsend", title: "LocalSend", subtitle: "nearby", symbol: "wifi",
+                      nested: LocalSendWheel.devices(for:), onClose: LocalSendWheel.stop) { _ in },
             WheelItem(id: "float", title: "Float", subtitle: "shelf", symbol: "tray.and.arrow.down") { urls in
                 await MainActor.run { FloatShelf.shared.show(urls: urls) }
             },

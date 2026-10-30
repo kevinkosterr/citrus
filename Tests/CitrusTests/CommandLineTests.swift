@@ -46,7 +46,7 @@ extension Serial {
             #expect(r.out.contains("Kind: Subtitles"))
             #expect(r.out.contains("Convert: vtt, txt"))
             #expect(r.out.contains("Tools: none (unavailable)"))
-            #expect(r.out.contains("Actions: airdrop, float, copy, move, path, terminal, reveal, trash"))
+            #expect(r.out.contains("Actions: airdrop, localsend, float, copy, move, path, terminal, reveal, trash"))
         }
 
         @Test func convertRunsASliceAndReportsDone() throws {

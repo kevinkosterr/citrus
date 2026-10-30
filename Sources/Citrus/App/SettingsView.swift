@@ -10,6 +10,7 @@ struct SettingsView: View {
             general.tabItem { Label("General", systemImage: "gear") }
             keys.tabItem { Label("Keys", systemImage: "keyboard") }
             toolsTab.tabItem { Label("External Tools", systemImage: "wrench.and.screwdriver") }
+            localSend.tabItem { Label("LocalSend", systemImage: "wifi") }
         }
         .frame(width: 480, height: 320)
     }
@@ -36,7 +37,7 @@ struct SettingsView: View {
             }
             Toggle("Launch at login", isOn: $prefs.launchAtLogin)
                 .disabled(Bundle.main.bundleIdentifier == nil)
-            Text("Citrus never uploads your files. Every conversion runs on this Mac.")
+            Text("Citrus never uploads your files. Conversions run on this Mac; LocalSend sends files straight to the device you pick, on your own network.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .formStyle(.grouped)
@@ -77,6 +78,18 @@ struct SettingsView: View {
 
     private var modifierOptions: some View {
         ForEach(ModifierChoice.allCases) { Text($0.displayName).tag($0) }
+    }
+
+    private var localSend: some View {
+        Form {
+            TextField("Device name", text: $prefs.localSendAlias, prompt: Text(LocalSend.hostName))
+            Toggle("Show this Mac to other devices", isOn: $prefs.localSendVisible)
+            TextField("Port", value: $prefs.localSendPort, format: .number.grouping(.never))
+                .onSubmit { if !(1024...65535).contains(prefs.localSendPort) { prefs.localSendPort = Int(LocalSend.defaultPort) } }
+            Text("Hold the Actions key while dragging and drop on LocalSend to send files to LocalSend on Android, Windows, Linux or iOS over your own network. Citrus never receives files. Turn off showing this Mac to keep it out of other devices' Nearby devices; you can still send. The port is the one the other devices listen on; 53317 is the LocalSend default.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        .formStyle(.grouped)
     }
 
     private var toolsTab: some View {

@@ -41,6 +41,48 @@ enum CommandLineMode {
             }
             RunLoop.main.run()
             return true
+        case "--localsend-devices":
+            // Look for LocalSend devices for a few seconds and list them.
+            let seconds = args.count > 1 ? (Double(args[1]) ?? 4) : 4
+            Task {
+                let stream = await DeviceDiscovery.shared.start()
+                let timeout = Task { try? await Task.sleep(for: .seconds(seconds)); await DeviceDiscovery.shared.stop() }
+                var last: [LocalSendDevice] = []
+                for await devices in stream { last = devices }
+                timeout.cancel()
+                if last.isEmpty { print("No LocalSend devices found in \(Int(seconds)) s.") }
+                for d in last { print("\(d.alias)\t\(d.scheme)://\(d.host):\(d.port)\t\(d.info.deviceModel ?? "")\t\(d.id)") }
+                exit(0)
+            }
+            RunLoop.main.run()
+            return true
+        case "--localsend-send":
+            // Send files to a LocalSend device by address, no wheel involved.
+            guard args.count >= 3 else { print(usage); exit(2) }
+            let parts = args[1].split(separator: ":", maxSplits: 1)
+            let host = String(parts[0])
+            let port = parts.count > 1 ? UInt16(parts[1]) ?? LocalSend.defaultPort : UInt16(Preferences.shared.localSendPort)
+            let urls = args.dropFirst(2).map { URL(fileURLWithPath: $0) }
+            Task {
+                do {
+                    let device = try await LocalSendClient.lookup(host: host, port: port)
+                    print("Sending to \(device.alias) (\(device.info.deviceModel ?? device.host))…")
+                    var lastShown = -1
+                    try await LocalSendClient.send(urls, to: device, pin: {
+                        print("PIN: ", terminator: ""); return readLine()
+                    }, progress: { p in
+                        let pct = Int(p * 100)
+                        if pct / 10 != lastShown / 10 { lastShown = pct; print("\(pct)%") }
+                    })
+                    print("Done: sent \(urls.count) item\(urls.count == 1 ? "" : "s") to \(device.alias)")
+                    exit(0)
+                } catch {
+                    fputs("Failed: \(error.localizedDescription)\n", stderr)
+                    exit(1)
+                }
+            }
+            RunLoop.main.run()
+            return true
         case "--demo":
             // Launch normally, then show a wheel in the middle of the screen for screenshots.
             guard args.count >= 2 else { print(usage); exit(2) }
@@ -53,8 +95,14 @@ enum CommandLineMode {
                 // Prefer the sharpest display so screenshots come out at 2x.
                 let screen = (NSScreen.screens.max { $0.backingScaleFactor < $1.backingScaleFactor } ?? NSScreen.main!).frame
                 let keyboard = ProcessInfo.processInfo.environment["CITRUS_DEMO_KEYS"] != nil
-                WheelController.shared.show(kind: kind, urls: [url], at: NSPoint(x: screen.midX, y: screen.midY), keyboard: keyboard)
-                if keyboard {
+                if kind == .devices {
+                    WheelController.shared.showDevicesForDemo(urls: [url], items: LocalSendWheel.demoItems(), at: NSPoint(x: screen.midX, y: screen.midY))
+                } else {
+                    WheelController.shared.show(kind: kind, urls: [url], at: NSPoint(x: screen.midX, y: screen.midY), keyboard: keyboard)
+                }
+                if kind == .devices {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { WheelController.shared.highlightForDemo(0) }
+                } else if keyboard {
                     // Walk the wheel with synthetic key presses: → → then ⇥ to the next wheel, then →.
                     for code: UInt16 in [124, 124, 48, 124] { WheelController.shared.sendKeyForDemo(code) }
                 } else {
@@ -121,7 +169,9 @@ enum CommandLineMode {
       Citrus --list <file>        show what the wheels would offer for a file
       Citrus --convert <fmt> <file>…   e.g. --convert png photo.heic
       Citrus --tool <id> <file>…       e.g. --tool compress clip.mp4
-      Citrus --demo <file> [convert|tools|actions] [snapshot.png]   show a wheel on screen (for screenshots)
+      Citrus --localsend-devices [seconds]   list LocalSend devices on the network
+      Citrus --localsend-send <host[:port]> <file>…   send files to a LocalSend device
+      Citrus --demo <file> [convert|tools|actions|devices] [snapshot.png]   show a wheel on screen (for screenshots)
       Citrus --demo-hud [snapshot.png]   show the job toast with sample rows (for screenshots)
       Citrus --demo-background <image> [snapshot.png]   open the Add background editor, snapshot it, apply
                                   CITRUS_BACKGROUND=color|gradient|blur|cutout|clear picks a preset
