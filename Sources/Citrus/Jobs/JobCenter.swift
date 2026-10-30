@@ -21,6 +21,7 @@ final class JobCenter: ObservableObject {
     private(set) var current: Job?
     private var queue: [(Job, ([URL]) async throws -> Void)] = []
     private var running = false
+    private var currentTask: Task<Void, Never>?
     private let hud = HUDPanel()
 
     func run(title: String, urls: [URL], work: @escaping ([URL]) async throws -> Void) {
@@ -49,7 +50,7 @@ final class JobCenter: ObservableObject {
         queue.removeFirst()
         running = true
         current = job
-        Task {
+        currentTask = Task {
             do {
                 try await work(job.files)
                 job.progress = 1
@@ -61,6 +62,7 @@ final class JobCenter: ObservableObject {
             hud.fit()   // the row just gained a filename or error line
             running = false
             current = nil
+            currentTask = nil
             scheduleHide()
             pump()
         }
@@ -76,7 +78,8 @@ final class JobCenter: ObservableObject {
         }
     }
 
-    func dismissAll() { jobs.removeAll(); hud.hide() }
+    /// The HUD's ✕: hides the toast and cancels the running job (transfers stop; converters finish on their own).
+    func dismissAll() { currentTask?.cancel(); jobs.removeAll(); hud.hide() }
 
     /// Shows a sample toast (used by `--demo-hud`).
     func demo(snapshot: URL?) {
