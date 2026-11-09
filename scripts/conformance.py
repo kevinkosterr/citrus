@@ -151,6 +151,8 @@ def check(case, d, proc, have):
 
 
 def main():
+    # Windows consoles default to a legacy code page that has no ✔ or ✘.
+    for stream in (sys.stdout, sys.stderr): stream.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cli", required=True, help="path to the Citrus binary")
     ap.add_argument("--only", help="run cases whose id matches this glob")
