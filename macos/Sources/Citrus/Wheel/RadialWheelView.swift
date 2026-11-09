@@ -14,6 +14,8 @@ final class WheelViewModel: ObservableObject {
     @Published var clickMode = false
     /// Shown in the hub while a nested wheel has no slices yet ("Searching…").
     @Published var hubStatus: String?
+    /// False for the moment before the wheel grows in; WheelPanel animates it to true.
+    @Published var revealed = true
 
     func load(_ spec: WheelSpec) {
         items = spec.items
@@ -65,6 +67,10 @@ struct RadialWheelView: View {
                     .foregroundStyle(isOn ? Color(CitrusColor.onAccent) : (item.disabledReason == nil ? Color.primary : Color.secondary.opacity(0.5)))
                     .multilineTextAlignment(.center)
                     .frame(width: 84)
+                    .opacity(model.revealed ? 1 : 0)
+                    .scaleEffect(model.revealed || !grows ? 1 : 0.6)
+                    // The labels follow the ring in one at a time, clockwise from the top.
+                    .animation(model.revealed ? .spring(duration: 0.4, bounce: 0.35).delay(0.07 + Double(i) * 0.025) : nil, value: model.revealed)
                     .position(pos)
                     .allowsHitTesting(false)
                 }
@@ -76,9 +82,18 @@ struct RadialWheelView: View {
                     .overlay(hub)
             }
             .frame(width: geo.size.width, height: geo.size.height)
+            // Grows out of the cursor and untwists from the logo's 12° tilt. Hiding is instant,
+            // so the next wheel starts small again.
+            .scaleEffect(model.revealed || !grows ? 1 : 0.4)
+            .rotationEffect(.degrees(model.revealed || !grows ? 0 : -12))
+            .opacity(model.revealed ? 1 : 0)
+            .animation(model.revealed ? .spring(duration: 0.38, bounce: 0.3) : nil, value: model.revealed)
         }
         .allowsHitTesting(false)
     }
+
+    /// With Reduce Motion on, the wheel only fades in.
+    private var grows: Bool { !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     /// Liquid Glass ring on macOS 26 and later; the frosted material it replaced on older systems.
     /// No SwiftUI shadow here: it renders the backdrop offscreen, which samples the whole square

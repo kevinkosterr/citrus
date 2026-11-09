@@ -3,11 +3,12 @@
 //! `WheelController` on macOS.
 
 use crate::jobs::Jobs;
-use crate::wheel::{self, Hub, Slice};
+use crate::wheel::{self, Hub, Reveal, Slice};
 use citrus_core::settings::{self, Modifier};
 use citrus_core::{WheelItem, WheelKind, wheel as wheels};
 use citrus_localsend::{Device, Discovery};
 use citrus_platform::{DragWatcher, Mods, actions};
+use egui::emath::TSTransform;
 use egui::{Pos2, Vec2};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -52,6 +53,8 @@ struct Open {
     /// Centre in logical screen points.
     center: Pos2,
     opened: Instant,
+    /// Grow in from the centre (the setting, read when the wheel opened).
+    animate: bool,
 }
 
 pub struct Options {
@@ -162,7 +165,9 @@ impl CitrusApp {
 
     fn show(&mut self, ctx: &egui::Context, shown: Shown, files: Vec<PathBuf>, center: Pos2, mode: Mode) {
         let items = self.items_for(shown, &files);
-        self.open = Some(Open { shown, files, items, highlighted: None, mode, center, opened: Instant::now() });
+        // Only a wheel that was not already up grows in; switching wheels swaps in place.
+        let animate = self.open.is_none() && settings::current().animate_wheel;
+        self.open = Some(Open { shown, files, items, highlighted: None, mode, center, opened: Instant::now(), animate });
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
     }
@@ -409,7 +414,14 @@ impl CitrusApp {
                         _ => None,
                     };
                     let hub = Hub { kind: open.shown.id(), title: open.shown.title(), file_label, hint };
-                    wheel::paint(painter, rect.center(), &slices, open.highlighted, &hub, dark);
+                    // Demo snapshots are taken a few frames in, so they skip the animation.
+                    let reveal = if open.animate && self.demo.is_none() { Reveal { elapsed: open.opened.elapsed().as_secs_f32() } } else { Reveal::DONE };
+                    // The wheel has its own layer so it can be scaled around its centre as it grows.
+                    let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::new("citrus-wheel"));
+                    let c = rect.center().to_vec2();
+                    let grow = TSTransform::from_translation(c) * TSTransform::from_scaling(reveal.scale()) * TSTransform::from_translation(-c);
+                    ctx.set_transform_layer(layer, grow);
+                    wheel::paint(&painter.clone().with_layer_id(layer), rect.center(), &slices, open.highlighted, &hub, dark, reveal);
                 }
                 None if self.bubble => {
                     let c = rect.center();

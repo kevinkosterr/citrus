@@ -71,6 +71,7 @@ pub fn show(ctx: &egui::Context) -> bool {
             ui.separator();
 
             ui.heading("General");
+            ui.checkbox(&mut s.animate_wheel, "Animate the wheel when it opens");
             if ui.checkbox(&mut s.launch_at_login, "Open Citrus at login").changed() {
                 let _ = citrus_platform::autostart::set(s.launch_at_login);
             }

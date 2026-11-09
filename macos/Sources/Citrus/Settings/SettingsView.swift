@@ -35,6 +35,7 @@ struct SettingsView: View {
             Slider(value: $prefs.imageQuality, in: 0.3...1.0) {
                 Text("Image quality \(Int(prefs.imageQuality * 100))%")
             }
+            Toggle("Animate the wheel when it opens", isOn: $prefs.animateWheel)
             Toggle("Launch at login", isOn: $prefs.launchAtLogin)
                 .disabled(Bundle.main.bundleIdentifier == nil)
             Text("Citrus never uploads your files. Conversions run on this Mac; LocalSend sends files straight to the device you pick, on your own network.")

@@ -33,6 +33,8 @@ pub struct Settings {
     pub output_folder: PathBuf,
     pub ffmpeg_path: Option<PathBuf>,
     pub image_quality: f64,
+    /// Grow the wheel out of the cursor when it appears, instead of showing it at once.
+    pub animate_wheel: bool,
     pub launch_at_login: bool,
     pub local_send_alias: String,
     pub local_send_port: u16,
@@ -53,6 +55,7 @@ impl Default for Settings {
             output_folder: dirs::download_dir().unwrap_or_else(std::env::temp_dir),
             ffmpeg_path: None,
             image_quality: 0.85,
+            animate_wheel: true,
             launch_at_login: true,
             local_send_alias: String::new(),
             local_send_port: 53317,

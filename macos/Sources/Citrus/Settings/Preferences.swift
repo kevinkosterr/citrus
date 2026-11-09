@@ -42,6 +42,8 @@ final class Preferences: ObservableObject {
     @Published var outputFolder: String { didSet { d.set(outputFolder, forKey: "outputFolder") } }
     @Published var ffmpegPath: String { didSet { d.set(ffmpegPath, forKey: "ffmpegPath"); ExternalTools.shared.scan() } }
     @Published var imageQuality: Double { didSet { d.set(imageQuality, forKey: "imageQuality") } }
+    /// Grow the wheel out of the cursor when it appears, instead of showing it at once.
+    @Published var animateWheel: Bool { didSet { d.set(animateWheel, forKey: "animateWheel") } }
     /// Open Citrus when you log in. On by default: the first launch registers the login item,
     /// after that the toggle mirrors what macOS reports, so a change made in System Settings sticks.
     @Published var launchAtLogin: Bool { didSet { d.set(launchAtLogin, forKey: "launchAtLogin"); applyLaunchAtLogin() } }
@@ -64,6 +66,7 @@ final class Preferences: ObservableObject {
         outputFolder = d.string(forKey: "outputFolder") ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first!.path
         ffmpegPath = d.string(forKey: "ffmpegPath") ?? ""
         imageQuality = d.object(forKey: "imageQuality") as? Double ?? 0.85
+        animateWheel = d.object(forKey: "animateWheel") as? Bool ?? true
         localSendAlias = d.string(forKey: "localSendAlias") ?? ""
         let port = d.integer(forKey: "localSendPort")
         localSendPort = (1024...65535).contains(port) ? port : Int(LocalSend.defaultPort)

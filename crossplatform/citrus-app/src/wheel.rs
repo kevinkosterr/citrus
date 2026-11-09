@@ -61,6 +61,54 @@ fn ring_segment(c: Pos2, r0: f32, r1: f32, a0: f32, a1: f32) -> Vec<Pos2> {
     pts
 }
 
+/// How far the opening animation has got, from the seconds since the wheel appeared. Follows the
+/// spring on macOS: the disc grows from 40% with a small overshoot while untwisting the logo's 12°
+/// tilt, then the labels fade in one after another, clockwise from the top.
+#[derive(Clone, Copy, Debug)]
+pub struct Reveal {
+    pub elapsed: f32,
+}
+
+impl Reveal {
+    pub const DONE: Reveal = Reveal { elapsed: f32::INFINITY };
+    const GROW: f32 = 0.38;
+    const FADE: f32 = 0.15;
+    const LABEL: f32 = 0.25;
+
+    fn grown(self) -> f32 {
+        ease_out_back((self.elapsed / Self::GROW).clamp(0.0, 1.0))
+    }
+
+    pub fn scale(self) -> f32 {
+        0.4 + 0.6 * self.grown()
+    }
+
+    /// Added to every slice angle, in radians; negative is counterclockwise.
+    pub fn spin(self) -> f32 {
+        -12f32.to_radians() * (1.0 - self.grown())
+    }
+
+    pub fn opacity(self) -> f32 {
+        (self.elapsed / Self::FADE).clamp(0.0, 1.0)
+    }
+
+    fn label_start(i: usize) -> f32 {
+        0.07 + i as f32 * 0.025
+    }
+
+    pub fn label(self, i: usize) -> f32 {
+        let t = ((self.elapsed - Self::label_start(i)) / Self::LABEL).clamp(0.0, 1.0);
+        1.0 - (1.0 - t).powi(3)
+    }
+}
+
+/// Overshoots by about 4% before settling (a gentler `easeOutBack`).
+fn ease_out_back(t: f32) -> f32 {
+    const C1: f32 = 1.0;
+    const C3: f32 = C1 + 1.0;
+    1.0 + C3 * (t - 1.0).powi(3) + C1 * (t - 1.0).powi(2)
+}
+
 pub struct Hub<'a> {
     pub kind: &'a str,
     pub title: &'a str,
@@ -68,7 +116,11 @@ pub struct Hub<'a> {
     pub hint: Option<&'a str>,
 }
 
-pub fn paint(painter: &egui::Painter, c: Pos2, slices: &[Slice], highlighted: Option<usize>, hub: &Hub, dark: bool) {
+/// Paints the wheel centred on `c`. The caller scales the layer by `reveal.scale()`.
+pub fn paint(painter: &egui::Painter, c: Pos2, slices: &[Slice], highlighted: Option<usize>, hub: &Hub, dark: bool, reveal: Reveal) {
+    let mut painter = painter.clone();
+    painter.multiply_opacity(reveal.opacity());
+    let painter = &painter;
     let glass = if dark { Color32::from_rgba_unmultiplied(28, 28, 32, 235) } else { Color32::from_rgba_unmultiplied(246, 246, 248, 240) };
     let primary = if dark { Color32::from_gray(235) } else { Color32::from_gray(25) };
     let secondary = primary.gamma_multiply(0.35);
@@ -83,7 +135,7 @@ pub fn paint(painter: &egui::Painter, c: Pos2, slices: &[Slice], highlighted: Op
     let n = slices.len().max(1);
     let step = TAU / n as f32;
     for (i, s) in slices.iter().enumerate() {
-        let a0 = -PI / 2.0 - step / 2.0 + i as f32 * step;
+        let a0 = -PI / 2.0 - step / 2.0 + i as f32 * step + reveal.spin();
         let a1 = a0 + step;
         let on = highlighted == Some(i);
         let pts = ring_segment(c, INNER, OUTER - 2.0, a0, a1);
@@ -100,7 +152,8 @@ pub fn paint(painter: &egui::Painter, c: Pos2, slices: &[Slice], highlighted: Op
             secondary
         } else {
             primary
-        };
+        }
+        .gamma_multiply(reveal.label(i));
         let has_sub = s.subtitle.is_some();
         let top = pos.y - if has_sub { 20.0 } else { 14.0 };
         painter.text(Pos2::new(pos.x, top), egui::Align2::CENTER_TOP, icons::icon(&s.symbol), FontId::proportional(22.0), color);
@@ -156,6 +209,21 @@ mod tests {
         assert_eq!(hit(Vec2::new(0.0, 10.0), 6), None);
         assert_eq!(hit(Vec2::new(0.0, OUTER + 40.0), 6), None);
         assert_eq!(hit(Vec2::new(0.0, -100.0), 0), None);
+    }
+
+    #[test]
+    fn reveal_grows_to_full_size_and_settles() {
+        let start = Reveal { elapsed: 0.0 };
+        assert!((start.scale() - 0.4).abs() < 1e-4);
+        assert_eq!(start.opacity(), 0.0);
+        assert_eq!(start.label(0), 0.0);
+        let peak = (1..40).map(|i| Reveal { elapsed: i as f32 * 0.01 }.scale()).fold(0.0, f32::max);
+        assert!(peak > 1.0 && peak < 1.05, "overshoot {peak}");
+        assert!((Reveal { elapsed: 0.5 }.scale() - 1.0).abs() < 1e-4);
+        assert!(Reveal { elapsed: 0.5 }.spin().abs() < 1e-4);
+        assert!(Reveal { elapsed: 0.3 }.label(7) < 1.0);
+        assert_eq!(Reveal { elapsed: 0.6 }.label(7), 1.0);
+        assert_eq!(Reveal::DONE.label(7), 1.0);
     }
 
     #[test]

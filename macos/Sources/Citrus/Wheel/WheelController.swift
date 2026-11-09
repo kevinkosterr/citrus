@@ -171,6 +171,10 @@ final class WheelPanel: NSPanel {
 
     override func orderOut(_ sender: Any?) {
         super.orderOut(sender)
+        // A wheel closed while growing must not leave the next one without a shadow.
+        growGeneration += 1
+        model.revealed = true
+        hasShadow = true
         onClose?()
     }
 
@@ -227,13 +231,34 @@ final class WheelPanel: NSPanel {
             origin.y = min(max(origin.y, f.minY), f.maxY - s)
         }
         setFrameOrigin(origin)
+        // Only a wheel that was not already up grows in; switching wheels swaps in place.
+        let grow = !isVisible && Preferences.shared.animateWheel
+        if grow { model.revealed = false; hasShadow = false }
         if keyboard {
             model.highlighted = model.items.firstIndex { $0.disabledReason == nil } ?? 0
             makeKeyAndOrderFront(nil)
         } else {
             orderFrontRegardless()
         }
-        invalidateShadow()
+        if grow { growIn() } else { invalidateShadow() }
+    }
+
+    private var growGeneration = 0
+
+    /// Lets the hidden wheel render once, then springs it to full size. The window shadow is cast
+    /// from the content's alpha when it is computed, so it is held back until the wheel is grown.
+    private func growIn() {
+        growGeneration += 1
+        let generation = growGeneration
+        DispatchQueue.main.async { [weak self] in
+            guard let self, generation == self.growGeneration else { return }
+            self.model.revealed = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                guard let self, generation == self.growGeneration, self.isVisible else { return }
+                self.hasShadow = true
+                self.invalidateShadow()
+            }
+        }
     }
 
     /// Replaces the slices in place, for a nested wheel. The drop view is not reset: the drag
