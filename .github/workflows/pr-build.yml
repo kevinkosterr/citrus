@@ -100,7 +100,7 @@ jobs:
       matrix:
         include:
           - { name: Windows, os: windows-latest, suffix: windows-x64, exe: .exe }
-          - { name: Linux, os: ubuntu-latest, suffix: linux-x64, exe: "" }
+          - { name: Linux, os: ubuntu-24.04, suffix: linux-x64, exe: "" }
     defaults:
       run:
         shell: bash
