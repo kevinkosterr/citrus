@@ -1,11 +1,13 @@
 //! Settings, with the same sections as `SettingsView` on macOS. Every change is saved at once.
 
 use citrus_core::settings::{self, Modifier, OutputMode, Settings};
+use citrus_platform::hotkey::{self, Status};
 
-/// Draws the window; returns false once it was closed.
-pub fn show(ctx: &egui::Context) -> bool {
+/// Draws the window; returns false once it was closed. `hotkey` is the global shortcut's state, where
+/// this desktop has one.
+pub fn show(ctx: &egui::Context, hotkey: Option<Status>) -> bool {
     let mut open = true;
-    let builder = egui::ViewportBuilder::default().with_title("Citrus Settings").with_inner_size([440.0, 520.0]).with_resizable(false);
+    let builder = egui::ViewportBuilder::default().with_title("Citrus Settings").with_inner_size([440.0, 660.0]).with_resizable(false);
     ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("citrus-settings"), builder, |ui, _| {
         if ui.input(|i| i.viewport().close_requested()) {
             open = false;
@@ -22,6 +24,34 @@ pub fn show(ctx: &egui::Context) -> bool {
             });
             if citrus_platform::session() == citrus_platform::Session::Wayland {
                 ui.checkbox(&mut s.drop_bubble, "Show the drop bubble (Wayland cannot show the wheel while dragging)");
+            }
+            if let Some(status) = &hotkey {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label("Open wheel from the keyboard");
+                    egui::ComboBox::from_id_salt("hotkey").selected_text(s.hot_key.as_deref().unwrap_or("Off")).show_ui(ui, |ui| {
+                        for choice in hotkey::CHOICES {
+                            ui.selectable_value(&mut s.hot_key, Some(choice.to_string()), choice);
+                        }
+                        ui.selectable_value(&mut s.hot_key, None, "Off");
+                    });
+                });
+                match status {
+                    Status::Off => {}
+                    Status::Starting => {
+                        ui.small("Waiting for the desktop to confirm the key…");
+                    }
+                    Status::Listening(key) => {
+                        ui.small(format!("Active: {key}. The desktop's own keyboard settings can change it."));
+                    }
+                    Status::Unavailable(why) => {
+                        ui.small(why);
+                    }
+                }
+                ui.small(
+                    "Copy files in your file manager (Ctrl+C) and press the key: the Convert wheel opens. Hold the Tools or Actions key \
+                     to switch wheels, use the arrow keys to choose, Enter to apply and Escape to cancel.",
+                );
             }
             ui.separator();
 

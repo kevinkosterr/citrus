@@ -20,6 +20,7 @@ struct Pending {
     files: Vec<PathBuf>,
     first: Option<Instant>,
     settings: bool,
+    keyboard: bool,
 }
 
 #[derive(Clone)]
@@ -29,17 +30,27 @@ pub struct Instance {
 
 pub enum Request {
     Wheel(WheelKind, Vec<PathBuf>),
+    /// The keyboard shortcut: a wheel on the copied files, driven by the keys.
+    Keyboard,
     Settings,
+}
+
+/// What this launch was started for.
+pub enum Launch<'a> {
+    /// No arguments: run in the tray, or open Settings in the Citrus that already is.
+    Plain,
+    Wheel(WheelKind, &'a [PathBuf]),
+    Keyboard,
 }
 
 /// Becomes the running Citrus, or hands the request to the one that already is. `None` means this
 /// process should exit. Binding is what decides it, so two launches at once cannot both win.
-pub fn claim(kind: Option<WheelKind>, files: &[PathBuf]) -> Option<TcpListener> {
+pub fn claim(launch: &Launch) -> Option<TcpListener> {
     for _ in 0..10 {
         if let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, PORT)) {
             return Some(listener);
         }
-        if forward(kind, files) {
+        if forward(launch) {
             return None;
         }
         // The other one is still starting up, or just quit.
@@ -50,11 +61,12 @@ pub fn claim(kind: Option<WheelKind>, files: &[PathBuf]) -> Option<TcpListener> 
 }
 
 /// Sends the request to a running Citrus. `true` means it was taken.
-fn forward(kind: Option<WheelKind>, files: &[PathBuf]) -> bool {
+fn forward(launch: &Launch) -> bool {
     let Ok(mut s) = TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, PORT).into(), Duration::from_millis(300)) else { return false };
-    let line = match kind {
-        Some(k) => format!("wheel\t{}\t{}\n", k.id(), files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join("\t")),
-        None => "settings\n".to_string(),
+    let line = match launch {
+        Launch::Wheel(k, files) => format!("wheel\t{}\t{}\n", k.id(), files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join("\t")),
+        Launch::Keyboard => "keyboard\n".to_string(),
+        Launch::Plain => "settings\n".to_string(),
     };
     s.write_all(line.as_bytes()).is_ok()
 }
@@ -80,10 +92,12 @@ impl Instance {
                         p.first.get_or_insert_with(Instant::now);
                     }
                     Some("settings") => p.settings = true,
+                    Some("keyboard") => p.keyboard = true,
                     _ => {}
                 }
+                let wait = if p.keyboard { Duration::ZERO } else { GATHER };
                 drop(p);
-                ctx.request_repaint_after(GATHER);
+                ctx.request_repaint_after(wait);
             }
         });
         me
@@ -94,6 +108,9 @@ impl Instance {
         let mut p = self.pending.lock().unwrap();
         if std::mem::take(&mut p.settings) {
             return Some(Request::Settings);
+        }
+        if std::mem::take(&mut p.keyboard) {
+            return Some(Request::Keyboard);
         }
         if p.first.is_some_and(|t| t.elapsed() >= GATHER) {
             let taken = std::mem::take(&mut *p);
