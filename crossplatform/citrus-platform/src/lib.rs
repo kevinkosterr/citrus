@@ -17,6 +17,9 @@ pub enum Session {
     X11,
     /// Wayland: other apps' drags are private, so the wheel opens from the drop bubble instead.
     Wayland,
+    /// Tileception, a Wayland compositor that reports drags on its command socket: the wheel opens
+    /// mid-drag for every app, as on macOS.
+    Tileception,
     Other,
 }
 
@@ -26,8 +29,26 @@ pub fn session() -> Session {
     } else if cfg!(target_os = "linux") {
         let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland");
         // Under Wayland, XWayland still shows drags that start in X11 apps; native ones need the bubble.
-        if wayland { Session::Wayland } else { Session::X11 }
+        if wayland && tileception() {
+            Session::Tileception
+        } else if wayland {
+            Session::Wayland
+        } else {
+            Session::X11
+        }
     } else {
         Session::Other
     }
+}
+
+/// Running under a Tileception that answers `drag`; asked once, the compositor does not change under us.
+#[cfg(target_os = "linux")]
+fn tileception() -> bool {
+    static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FOUND.get_or_init(|| drag::tileception::socket().is_some_and(|socket| drag::tileception::supported(&socket)))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn tileception() -> bool {
+    false
 }

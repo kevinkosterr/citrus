@@ -77,6 +77,9 @@ fn main() -> eframe::Result {
         .with_visible(visible)
         .with_drag_and_drop(true)
         .with_inner_size([wheel::SIZE, wheel::SIZE]);
+    // Tileception tiles ordinary windows; an override-redirect one places itself, under the cursor.
+    let overlay = citrus_platform::session() == citrus_platform::Session::Tileception && options.demo.is_none();
+    let viewport = if overlay { viewport.with_override_redirect(true) } else { viewport };
     let native = eframe::NativeOptions { viewport, event_loop_builder: backend(), ..Default::default() };
     eframe::run_native("Citrus", native, Box::new(move |cc| Ok(Box::new(app::CitrusApp::new(cc, options)))))
 }

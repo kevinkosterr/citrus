@@ -19,7 +19,27 @@ against either build (`scripts/conformance.py`).
 | --- | --- | --- |
 | Windows 10/11 | Hold **⇧ Shift** / **Ctrl** / **Alt** while dragging; the wheel appears under the cursor and you drop on a slice. No permissions or hooks are needed. | Explorer context menu › Citrus › Convert / Tools / Actions |
 | Linux, X11 | The same: the drag is read from the XDND selection. | Nautilus scripts › Citrus, Dolphin › Citrus |
+| Linux, [Tileception](https://github.com/robinvandernoord/tileception) | The same as macOS, for every app: Citrus asks Tileception's command socket (`tileception msg drag`) what is being dragged, where the pointer is and which keys are held, opens the wheel under the cursor, and runs the slice the pointer is over when you let go. Needs a Tileception with the `drag` command (see below); older ones behave like any other Wayland desktop. | Same file manager entries |
 | Linux, Wayland | Wayland keeps other apps' drags private, so the wheel cannot appear mid-drag. Drop files on the **floating bubble** instead, holding a key to pick the wheel; then click a slice. Apps running under XWayland still work like X11. | Same file manager entries |
+
+### Tileception
+
+Tileception answers one-line commands on a socket (`$TILECEPTION_SOCKET`, or `tileception-$WAYLAND_DISPLAY.sock`
+in `$XDG_RUNTIME_DIR`). Citrus sends `drag` about 60 times a second during a drag (20 otherwise) and expects:
+
+```text
+dragging yes
+pointer 812.0,430.5
+mods shift ctrl
+uri file:///home/me/My%20File.txt
+```
+
+with one `uri` line per file and any of `shift ctrl alt super` after `mods`. The command is proposed in
+[robinvandernoord/tileception#44](https://github.com/robinvandernoord/tileception/pull/44); until Tileception
+ships it, [`contrib/tileception-drag-command.patch`](contrib/tileception-drag-command.patch) adds it (made
+against Tileception `913a8d7`, v0.13.0). The wheel window is an X11 override-redirect window there, so
+Tileception does not tile it; such a window gets no keys, so a wheel opened from the file manager menu is
+picked with a click and closes when the pointer moves away from it.
 
 Keys can be changed in Settings. On Windows, Explorer also reads Shift/Ctrl/Alt to choose move, copy or
 link; Citrus is the drop target, so it always copies and never moves the original.
@@ -64,3 +84,5 @@ Linux needs the X11 and xkbcommon development headers (`libxcb1-dev libxkbcommon
 - Installers (MSIX/winget, AppImage/Flatpak) that bundle ffmpeg and the other helpers. The release workflow uploads plain archives.
 - This code has been built and unit-tested on macOS and cross-checked to compile for Windows and Linux; the drag
   detection, tray, Explorer menu and Wayland bubble have not yet been run on real Windows or Linux desktops.
+- Tileception: the socket protocol is tested against a stand-in compositor; neither Citrus under a real
+  Tileception nor the Tileception patch itself (Linux-only, not compiled here) has been run yet.
