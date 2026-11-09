@@ -4,6 +4,10 @@ import SwiftUI
 struct CitrusApp: App {
     init() {
         if CommandLineMode.runIfRequested() { exit(0) }
+        guard SingleInstance.claim() else {
+            fputs("Citrus is already running.\n", stderr)
+            exit(0)
+        }
     }
 
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate

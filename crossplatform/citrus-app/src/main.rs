@@ -25,7 +25,7 @@ fn kind(s: &str) -> WheelKind {
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut options = app::Options { demo: None, wheel: None };
+    let mut options = app::Options { demo: None, wheel: None, listener: None };
     match args.first().map(String::as_str) {
         Some("--demo") if args.len() >= 4 => options.demo = Some((PathBuf::from(&args[1]), kind(&args[2]), PathBuf::from(&args[3]))),
         Some("--wheel") if args.len() >= 3 => options.wheel = Some((kind(&args[1]), args[2..].iter().map(PathBuf::from).collect())),
@@ -37,13 +37,12 @@ fn main() -> eframe::Result {
     }
     // Hand the request to a Citrus that is already running.
     if options.demo.is_none() {
-        let handed = match &options.wheel {
-            Some((k, files)) => instance::forward(Some(*k), files),
-            None => instance::forward(None, &[]),
+        let claimed = match &options.wheel {
+            Some((k, files)) => instance::claim(Some(*k), files),
+            None => instance::claim(None, &[]),
         };
-        if handed {
-            return Ok(());
-        }
+        let Some(listener) = claimed else { return Ok(()) };
+        options.listener = Some(listener);
         let _ = citrus_platform::shell::install();
     }
     if citrus_core::settings::current().launch_at_login && !citrus_platform::autostart::is_enabled() && options.demo.is_none() {

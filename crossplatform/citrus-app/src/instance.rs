@@ -32,8 +32,25 @@ pub enum Request {
     Settings,
 }
 
-/// Sends the request to a running Citrus. `true` means it was taken and this process can exit.
-pub fn forward(kind: Option<WheelKind>, files: &[PathBuf]) -> bool {
+/// Becomes the running Citrus, or hands the request to the one that already is. `None` means this
+/// process should exit. Binding is what decides it, so two launches at once cannot both win.
+pub fn claim(kind: Option<WheelKind>, files: &[PathBuf]) -> Option<TcpListener> {
+    for _ in 0..10 {
+        if let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, PORT)) {
+            return Some(listener);
+        }
+        if forward(kind, files) {
+            return None;
+        }
+        // The other one is still starting up, or just quit.
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    eprintln!("Citrus is already running, or port {PORT} is taken by another program.");
+    None
+}
+
+/// Sends the request to a running Citrus. `true` means it was taken.
+fn forward(kind: Option<WheelKind>, files: &[PathBuf]) -> bool {
     let Ok(mut s) = TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, PORT).into(), Duration::from_millis(300)) else { return false };
     let line = match kind {
         Some(k) => format!("wheel\t{}\t{}\n", k.id(), files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join("\t")),
@@ -43,9 +60,8 @@ pub fn forward(kind: Option<WheelKind>, files: &[PathBuf]) -> bool {
 }
 
 impl Instance {
-    /// Listens for later launches; `None` if the port is busy.
-    pub fn listen(ctx: egui::Context) -> Option<Instance> {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, PORT)).ok()?;
+    /// Listens for later launches on the socket `claim` bound.
+    pub fn listen(listener: TcpListener, ctx: egui::Context) -> Instance {
         let me = Instance { pending: Arc::default() };
         let pending = me.pending.clone();
         std::thread::spawn(move || {
@@ -70,7 +86,7 @@ impl Instance {
                 ctx.request_repaint_after(GATHER);
             }
         });
-        Some(me)
+        me
     }
 
     /// A request, once the gathering window has passed.

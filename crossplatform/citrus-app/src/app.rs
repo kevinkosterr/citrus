@@ -57,6 +57,8 @@ struct Open {
 pub struct Options {
     pub demo: Option<(PathBuf, WheelKind, PathBuf)>,
     pub wheel: Option<(WheelKind, Vec<PathBuf>)>,
+    /// Set unless this is a demo run; see `instance::claim`.
+    pub listener: Option<std::net::TcpListener>,
 }
 
 pub struct CitrusApp {
@@ -80,7 +82,7 @@ pub struct CitrusApp {
 }
 
 impl CitrusApp {
-    pub fn new(cc: &eframe::CreationContext, options: Options) -> CitrusApp {
+    pub fn new(cc: &eframe::CreationContext, mut options: Options) -> CitrusApp {
         let mut fonts = egui::FontDefinitions::default();
         egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
         cc.egui_ctx.set_fonts(fonts);
@@ -100,7 +102,7 @@ impl CitrusApp {
             tray: if options.demo.is_some() { None } else { crate::tray::Tray::new() },
             last_size: Vec2::ZERO,
             cursor: None,
-            instance: if options.demo.is_some() { None } else { crate::instance::Instance::listen(cc.egui_ctx.clone()) },
+            instance: options.listener.take().map(|l| crate::instance::Instance::listen(l, cc.egui_ctx.clone())),
         };
         let screen_center = |ctx: &egui::Context| ctx.input(|i| i.viewport().monitor_size).map(|s| (s / 2.0).to_pos2()).unwrap_or(Pos2::new(640.0, 400.0));
         if let Some((file, kind, snapshot)) = options.demo {
