@@ -38,7 +38,9 @@ jobs:
 
       - name: Conformance (spec/conformance)
         run: |
+          # Homebrew's ffmpeg has no WebP encoder; Citrus uses cwebp from the webp formula for that.
           brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+          brew list webp >/dev/null 2>&1 || brew install webp
           python3 ../scripts/conformance.py --cli .build/debug/Citrus
 
       - name: Upload test log

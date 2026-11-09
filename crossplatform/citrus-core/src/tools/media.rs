@@ -43,8 +43,13 @@ pub fn run(kind: FileKind, id: &str, files: &[PathBuf], progress: Progress) -> R
     each(files, progress, |file, p| {
         let out_ext = if ext.is_empty() { extension(file) } else { ext.to_string() };
         let out = output::path_for(file, &out_ext, suffix);
-        // A clip shorter than a second has no frame at 1 s; take the first one instead.
-        if id == "frame" && ffmpeg(file, &out, &args, p).is_err() {
+        // A clip a second long or shorter has no frame at 1 s; take the first one instead. Newer
+        // ffmpeg fails there, older releases (6.x) exit cleanly without writing anything.
+        if id == "frame" {
+            let wrote = ffmpeg(file, &out, &args, p).is_ok() && std::fs::metadata(&out).is_ok_and(|m| m.len() > 0);
+            if wrote {
+                return Ok(());
+            }
             return ffmpeg(file, &out, &["-frames:v", "1", "-q:v", "2"], p);
         }
         ffmpeg(file, &out, &args, p)

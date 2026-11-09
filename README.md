@@ -71,7 +71,7 @@ make run          # make app && open build/Citrus.app
 Optional helpers that unlock more formats (MP3, MKV, DOCX, RAR…) are found at runtime:
 
 ```bash
-brew install ffmpeg pandoc unar
+brew install ffmpeg webp pandoc unar
 ```
 
 ### Running while developing

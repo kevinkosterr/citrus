@@ -867,6 +867,7 @@ dependencies = [
  "rfd",
  "toml",
  "tray-icon",
+ "winit",
 ]
 
 [[package]]

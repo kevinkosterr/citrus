@@ -25,8 +25,9 @@ struct ImageConverter: Converter {
             if f.ext == currentExt || (f.id == "jpg" && currentExt == "jpeg") { return nil }
             var f = f
             if let ut, !Self.writable.contains(ut.identifier) {
-                if ExternalTools.shared.ffmpeg != nil { f.subtitle = "ffmpeg" }
-                else { f.disabledReason = "This macOS version cannot encode \(f.title). Install ffmpeg to enable it." }
+                if f.id == "webp", ExternalTools.shared.cwebp != nil { f.subtitle = "cwebp" }
+                else if ExternalTools.shared.ffmpeg != nil { f.subtitle = "ffmpeg" }
+                else { f.disabledReason = "This macOS version cannot encode \(f.title). Install \(f.id == "webp" ? "webp" : "ffmpeg") to enable it." }
             }
             return f
         }
@@ -42,12 +43,16 @@ struct ImageConverter: Converter {
             if Self.writable.contains(ut.identifier) {
                 try ImageIO.write(image, to: out, type: ut, quality: Preferences.shared.imageQuality)
             } else {
-                // ImageIO can't encode this one here; hand it to ffmpeg via a lossless PNG.
+                // ImageIO can't encode this one here; hand it to cwebp or ffmpeg via a lossless PNG.
                 let tmp = try OutputLocation.tempDir().appendingPathComponent("frame.png")
+                defer { try? FileManager.default.removeItem(at: tmp.deletingLastPathComponent()) }
                 try ImageIO.write(image, to: tmp, type: .png, quality: 1)
                 let quality = Int(Preferences.shared.imageQuality * 100)   // libwebp: 0–100, higher is better
-                try await Media.ffmpeg(tmp, out: out, extraArgs: format.id == "webp" ? ["-quality", "\(quality)"] : [], progress: { _ in })
-                try? FileManager.default.removeItem(at: tmp.deletingLastPathComponent())
+                if format.id == "webp", let cwebp = ExternalTools.shared.cwebp {
+                    try await Shell.run(cwebp.path, ["-quiet", "-q", "\(quality)", tmp.path, "-o", out.path])
+                } else {
+                    try await Media.ffmpeg(tmp, out: out, extraArgs: format.id == "webp" ? ["-quality", "\(quality)"] : [], progress: { _ in })
+                }
             }
         }
         progress(1)

@@ -16,3 +16,7 @@ image = "0.25.10"
 rfd = "0.17.2"
 toml = "1.1.8"
 tray-icon = { version = "0.26.1", default-features = false, features = ["ksni"] }
+
+# The same winit eframe uses, for choosing its X11 backend under Wayland.
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["x11"] }

@@ -23,6 +23,23 @@ fn kind(s: &str) -> WheelKind {
     WheelKind::ALL.into_iter().find(|k| k.id() == s).unwrap_or(WheelKind::Convert)
 }
 
+/// winit only delivers file drops on X11, so a native Wayland window never receives one and the drop
+/// bubble did nothing. Run through XWayland whenever it is there; the compositor hands drags from
+/// Wayland apps on to X11 windows.
+#[cfg(target_os = "linux")]
+fn backend() -> Option<eframe::EventLoopBuilderHook> {
+    use winit::platform::x11::EventLoopBuilderExtX11;
+    std::env::var_os("DISPLAY")?;
+    Some(Box::new(|builder| {
+        builder.with_x11();
+    }))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn backend() -> Option<eframe::EventLoopBuilderHook> {
+    None
+}
+
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut options = app::Options { demo: None, wheel: None, listener: None };
@@ -60,6 +77,6 @@ fn main() -> eframe::Result {
         .with_visible(visible)
         .with_drag_and_drop(true)
         .with_inner_size([wheel::SIZE, wheel::SIZE]);
-    let native = eframe::NativeOptions { viewport, ..Default::default() };
+    let native = eframe::NativeOptions { viewport, event_loop_builder: backend(), ..Default::default() };
     eframe::run_native("Citrus", native, Box::new(move |cc| Ok(Box::new(app::CitrusApp::new(cc, options)))))
 }

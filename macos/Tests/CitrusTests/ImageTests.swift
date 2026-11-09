@@ -100,11 +100,13 @@ extension Serial {
             #expect(ids == ["jpg", "png", "webp", "heic", "tiff", "avif", "bmp", "gif", "pdf"])
         }
 
-        @Test func unencodableFormatsAreDisabledOrRoutedThroughFFmpeg() {
+        @Test func unencodableFormatsAreDisabledOrRoutedThroughAHelper() {
             for f in conv.targets(for: URL(fileURLWithPath: "/a.png")) {
                 guard let ut = ImageConverter.catalogue.first(where: { $0.0.id == f.id })?.1 else { continue }
                 if ImageConverter.writable.contains(ut.identifier) {
                     #expect(f.disabledReason == nil, Comment(rawValue: f.id))
+                } else if f.id == "webp", ExternalTools.shared.cwebp != nil {
+                    #expect(f.subtitle == "cwebp", Comment(rawValue: f.id))
                 } else if ExternalTools.shared.ffmpeg != nil {
                     #expect(f.subtitle == "ffmpeg", Comment(rawValue: f.id))
                 } else {

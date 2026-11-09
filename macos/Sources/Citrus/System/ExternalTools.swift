@@ -5,6 +5,8 @@ import Combine
 final class ExternalTools: ObservableObject {
     static let shared = ExternalTools()
     @Published private(set) var ffmpeg: URL?
+    /// libwebp's encoder (`brew install webp`). Homebrew's ffmpeg is built without libwebp.
+    @Published private(set) var cwebp: URL?
     @Published private(set) var pandoc: URL?
     @Published private(set) var unar: URL?
     @Published private(set) var soffice: URL?
@@ -18,6 +20,7 @@ final class ExternalTools: ObservableObject {
         } else {
             ffmpeg = find("ffmpeg")
         }
+        cwebp = find("cwebp")
         pandoc = find("pandoc")
         unar = find("unar") ?? find("unrar")
         soffice = find("soffice") ?? ["/Applications/LibreOffice.app", NSHomeDirectory() + "/Applications/LibreOffice.app"]
