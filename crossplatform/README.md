@@ -11,6 +11,7 @@ against either build (`scripts/conformance.py`).
 | `citrus-cli` | `citrus --list / --convert / --tool / --localsend-devices / --localsend-send`, headless. |
 | `citrus-localsend` | Sending to LocalSend apps (protocol v2), the stand-in for AirDrop. Interoperates with the macOS app. |
 | `citrus-platform` | Drag detection, the Actions wheel, the file manager menu, launch at login. |
+| `citrus-wayland` | The wheel during a drag on Wayland: GlobalShortcuts portal, layer-shell overlay, CPU renderer. |
 | `citrus-app` | The tray app: the wheel window, the job toast, Settings, the drop bubble. |
 
 ## How the wheel opens
@@ -19,27 +20,23 @@ against either build (`scripts/conformance.py`).
 | --- | --- | --- |
 | Windows 10/11 | Hold **⇧ Shift** / **Ctrl** / **Alt** while dragging; the wheel appears under the cursor and you drop on a slice. No permissions or hooks are needed. | Explorer context menu › Citrus › Convert / Tools / Actions |
 | Linux, X11 | The same: the drag is read from the XDND selection. | Nautilus scripts › Citrus, Dolphin › Citrus |
-| Linux, [Tileception](https://github.com/robinvandernoord/tileception) | The same as macOS, for every app: Citrus asks Tileception's command socket (`tileception msg drag`) what is being dragged, where the pointer is and which keys are held, opens the wheel under the cursor, and runs the slice the pointer is over when you let go. Needs a Tileception with the `drag` command (see below); older ones behave like any other Wayland desktop. | Same file manager entries |
-| Linux, Wayland | Wayland keeps other apps' drags private, so the wheel cannot appear mid-drag. Drop files on the **floating bubble** instead, holding a key to pick the wheel; then click a slice. Apps running under XWayland still work like X11. | Same file manager entries |
+| Linux, Wayland | Other apps' drags are private on Wayland, so Citrus uses two standard pieces instead of watching: the **GlobalShortcuts portal** reports the wheel keys, and while one is held a transparent **layer-shell** overlay becomes the drop target under the pointer. The wheel appears where the drag is and you drop on a slice, as elsewhere. Works on Tileception, KDE Plasma, Hyprland, niri, COSMIC and Sway (with a portal backend that has GlobalShortcuts). Where either piece is missing (GNOME has no layer-shell), drop files on the **floating bubble** instead, holding a key to pick the wheel; then click a slice. Apps running under XWayland still work like X11. | Same file manager entries |
 
-### Tileception
+### Wayland details
 
-Tileception answers one-line commands on a socket (`$TILECEPTION_SOCKET`, or `tileception-$WAYLAND_DISPLAY.sock`
-in `$XDG_RUNTIME_DIR`). Citrus sends `drag` about 60 times a second during a drag (20 otherwise) and expects:
+- **Keys.** Citrus asks the portal for three shortcuts (Convert, Tools, Actions) and suggests the keys from
+  Settings. The desktop has the last word: KDE lists them under Shortcuts, Tileception asks you to press the
+  keys the first time. Not every desktop accepts a lone Shift, Ctrl or Alt as a global shortcut (Tileception
+  does not); pick a combination there.
+- **The wheel appears on the next pointer move** after the key goes down, because that is when the compositor
+  hands the drag to the new surface.
+- **Dropping elsewhere still works.** Once the wheel is up only its square takes the drag; move off it and the
+  overlay goes away, press the key again to bring the wheel back under the pointer.
+- **Copies only.** Citrus accepts the drag as a copy, never a move, so the source keeps its files.
+- If the key is pressed with no drag under way, the overlay removes itself as soon as the pointer touches it.
 
-```text
-dragging yes
-pointer 812.0,430.5
-mods shift ctrl
-uri file:///home/me/My%20File.txt
-```
-
-with one `uri` line per file and any of `shift ctrl alt super` after `mods`. The command is proposed in
-[robinvandernoord/tileception#44](https://github.com/robinvandernoord/tileception/pull/44); until Tileception
-ships it, [`contrib/tileception-drag-command.patch`](contrib/tileception-drag-command.patch) adds it (made
-against Tileception `913a8d7`, v0.13.0). The wheel window is an X11 override-redirect window there, so
-Tileception does not tile it; such a window gets no keys, so a wheel opened from the file manager menu is
-picked with a click and closes when the pointer moves away from it.
+The pieces live in `citrus-wayland`: the portal client, the overlay, and a small CPU renderer that paints the
+same egui wheel into the overlay's buffer.
 
 Keys can be changed in Settings. On Windows, Explorer also reads Shift/Ctrl/Alt to choose move, copy or
 link; Citrus is the drop target, so it always copies and never moves the original.
@@ -83,6 +80,5 @@ Linux needs the X11 and xkbcommon development headers (`libxcb1-dev libxkbcommon
 - Office automation over COM on Windows (Word, Excel, PowerPoint) for higher-fidelity documents and slides; LibreOffice does it today.
 - Installers (MSIX/winget, AppImage/Flatpak) that bundle ffmpeg and the other helpers. The release workflow uploads plain archives.
 - This code has been built and unit-tested on macOS and cross-checked to compile for Windows and Linux; the drag
-  detection, tray, Explorer menu and Wayland bubble have not yet been run on real Windows or Linux desktops.
-- Tileception: the socket protocol is tested against a stand-in compositor; neither Citrus under a real
-  Tileception nor the Tileception patch itself (Linux-only, not compiled here) has been run yet.
+  detection, tray, Explorer menu, Wayland overlay and bubble have not yet been run on real Windows or Linux
+  desktops. The overlay's renderer and wheel are unit-tested; its Wayland and portal code is only compiled.

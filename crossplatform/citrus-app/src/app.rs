@@ -55,8 +55,6 @@ struct Open {
     opened: Instant,
     /// Grow in from the centre (the setting, read when the wheel opened).
     animate: bool,
-    /// The pointer has been on the wheel (see `CitrusApp::overlay`).
-    entered: bool,
 }
 
 pub struct Options {
@@ -78,9 +76,8 @@ pub struct CitrusApp {
     discovery: Option<Discovery>,
     devices: Arc<Mutex<Vec<Device>>>,
     bubble: bool,
-    /// Tileception: the window is an X11 override-redirect one, so it sits under the cursor instead
-    /// of being tiled. Such a window gets no keys, so a click wheel closes when the pointer leaves it.
-    overlay: bool,
+    /// Wayland with a GlobalShortcuts portal and layer-shell: drags get the wheel from the overlay.
+    overlay: Option<crate::drag_wheel::Link>,
     demo: Option<(PathBuf, u32)>,
     tray: Option<crate::tray::Tray>,
     last_size: Vec2,
@@ -95,6 +92,16 @@ impl CitrusApp {
         egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
         cc.egui_ctx.set_fonts(fonts);
         let session = citrus_platform::session();
+        let wayland = session == citrus_platform::Session::Wayland && options.demo.is_none();
+        let overlay = if wayland {
+            crate::drag_wheel::start(&cc.egui_ctx).map_err(|e| eprintln!("Citrus: no wheel while dragging here ({e}); using the drop bubble.")).ok()
+        } else {
+            None
+        };
+        if overlay.is_some() && options.wheel.is_none() {
+            // The window was opened for the bubble; without one it stays away until a wheel needs it.
+            cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
         let mut app = CitrusApp {
             watcher: if options.demo.is_some() { None } else { DragWatcher::new() },
             open: None,
@@ -105,8 +112,8 @@ impl CitrusApp {
             password: None,
             discovery: None,
             devices: Arc::default(),
-            bubble: session == citrus_platform::Session::Wayland && settings::current().drop_bubble && options.demo.is_none(),
-            overlay: session == citrus_platform::Session::Tileception && options.demo.is_none(),
+            bubble: wayland && overlay.is_none() && settings::current().drop_bubble,
+            overlay,
             demo: None,
             tray: if options.demo.is_some() { None } else { crate::tray::Tray::new() },
             last_size: Vec2::ZERO,
@@ -173,7 +180,7 @@ impl CitrusApp {
         let items = self.items_for(shown, &files);
         // Only a wheel that was not already up grows in; switching wheels swaps in place.
         let animate = self.open.is_none() && settings::current().animate_wheel;
-        self.open = Some(Open { shown, files, items, highlighted: None, mode, center, opened: Instant::now(), animate, entered: false });
+        self.open = Some(Open { shown, files, items, highlighted: None, mode, center, opened: Instant::now(), animate });
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
     }
@@ -192,8 +199,12 @@ impl CitrusApp {
     fn choose(&mut self, ctx: &egui::Context, index: usize, files: Vec<PathBuf>) {
         let Some(open) = &self.open else { return };
         let Some(item) = open.items.get(index).cloned() else { return };
-        let shown = open.shown;
-        let center = open.center;
+        let (shown, center) = (open.shown, open.center);
+        self.run_item(ctx, shown, item, files, center);
+    }
+
+    /// Runs `item` of the wheel `shown`; `center` is where a nested wheel opens.
+    fn run_item(&mut self, ctx: &egui::Context, shown: Shown, item: WheelItem, files: Vec<PathBuf>, center: Pos2) {
         if let Some(reason) = &item.disabled_reason {
             self.jobs.notice(item.title.clone(), reason.clone());
             self.close(ctx);
@@ -260,16 +271,7 @@ impl CitrusApp {
         let st = watcher.poll();
         if !st.dragging {
             self.armed_kind = None;
-            if watcher.release_is_drop()
-                && let Some(open) = self.open.as_ref().filter(|o| o.mode == Mode::Drop)
-            {
-                // Letting go over a slice picks it; anywhere else dismisses the wheel.
-                let (picked, files) = (open.highlighted, open.files.clone());
-                match picked {
-                    Some(i) => self.choose(ctx, i, files),
-                    None => self.close(ctx),
-                }
-            } else if self.open.as_ref().is_some_and(|o| o.mode == Mode::Drop) {
+            if self.open.as_ref().is_some_and(|o| o.mode == Mode::Drop) {
                 // Give a drop on the wheel a moment to land before tearing it down.
                 let t = *self.drag_ended_at.get_or_insert_with(Instant::now);
                 if t.elapsed() > Duration::from_millis(250) {
@@ -313,7 +315,7 @@ impl CitrusApp {
         let window_origin = ctx.input(|i| i.viewport().outer_rect.map(|r| r.min)).unwrap_or(Pos2::ZERO);
 
         // Bubble: files dropped on it open the wheel for the key held at the drop.
-        if self.open.is_none() && !dropped.is_empty() && self.bubble {
+        if self.open.is_none() && !dropped.is_empty() {
             let m = Mods { shift: mods.shift, control: mods.ctrl, alt: mods.alt, meta: mods.command && !mods.ctrl };
             let kind = Self::kind_for(m).unwrap_or(WheelKind::Convert);
             let c = window_origin + Vec2::splat(32.0);
@@ -345,18 +347,6 @@ impl CitrusApp {
             let h = wheel::hit(rel, n);
             if h.is_some() || open.mode == Mode::Drop {
                 open.highlighted = h;
-            }
-        }
-        if self.overlay
-            && open.mode == Mode::Click
-            && let Some((x, y)) = cursor
-        {
-            let away = (Pos2::new(x as f32 / ppp, y as f32 / ppp) - open.center).length();
-            if away <= wheel::OUTER {
-                open.entered = true;
-            } else if open.entered && away > wheel::OUTER + 96.0 {
-                self.close(ctx);
-                return;
             }
         }
         if next && n > 0 {
@@ -418,27 +408,11 @@ impl CitrusApp {
             let painter = ui.painter();
             match &self.open {
                 Some(open) => {
-                    let slices: Vec<Slice> = open
-                        .items
-                        .iter()
-                        .map(|i| Slice {
-                            id: i.id.clone(),
-                            title: i.title.clone(),
-                            subtitle: i.subtitle.clone(),
-                            symbol: i.symbol.clone(),
-                            disabled: i.disabled_reason.is_some(),
-                        })
-                        .collect();
-                    let file_label = match open.files.len() {
-                        0 => String::new(),
-                        1 => open.files[0].file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-                        n => format!("{n} items"),
-                    };
+                    let slices = slices_of(&open.items);
+                    let file_label = file_label(&open.files);
                     let hint = match (open.shown, open.mode, open.items.is_empty()) {
                         (Shown::Devices, _, true) => Some("Searching…"),
-                        (Shown::Devices, _, false) if self.overlay => Some("click a device · move away to cancel"),
                         (Shown::Devices, _, false) => Some("click a device · esc cancel"),
-                        (_, Mode::Click, _) if self.overlay => Some("click · move away to cancel"),
                         (_, Mode::Click, _) => Some("click · arrows · enter · tab"),
                         _ => None,
                     };
@@ -538,9 +512,31 @@ impl CitrusApp {
     }
 }
 
+pub(crate) fn slices_of(items: &[WheelItem]) -> Vec<Slice> {
+    items
+        .iter()
+        .map(|i| Slice {
+            id: i.id.clone(),
+            title: i.title.clone(),
+            subtitle: i.subtitle.clone(),
+            symbol: i.symbol.clone(),
+            disabled: i.disabled_reason.is_some(),
+        })
+        .collect()
+}
+
+/// The hub's line for what is being acted on.
+pub(crate) fn file_label(files: &[PathBuf]) -> String {
+    match files.len() {
+        0 => String::new(),
+        1 => files[0].file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        n => format!("{n} items"),
+    }
+}
+
 /// Slices the macOS app has but this build cannot run yet (they need an editor window or a drag
 /// source of our own).
-fn unsupported_here(id: &str, kind: WheelKind) -> Option<String> {
+pub(crate) fn unsupported_here(id: &str, kind: WheelKind) -> Option<String> {
     match (kind, id) {
         (WheelKind::Tools, "crop" | "trim" | "background") => Some("This editor is not available on Windows and Linux yet.".into()),
         (WheelKind::Actions, "float") => Some("The Float shelf is not available on Windows and Linux yet.".into()),
@@ -571,6 +567,14 @@ impl eframe::App for CitrusApp {
             Some(crate::instance::Request::Settings) => self.settings_open = true,
             _ => {}
         }
+        if let Some(link) = &self.overlay {
+            link.dark.store(ctx.theme() == egui::Theme::Dark, std::sync::atomic::Ordering::Relaxed);
+            // A slice picked on the overlay; a nested wheel (LocalSend) opens mid-screen in the window.
+            if let Ok(pick) = link.picked.try_recv() {
+                let c = ctx.input(|i| i.viewport().monitor_size).map(|s| (s / 2.0).to_pos2()).unwrap_or(Pos2::new(640.0, 400.0));
+                self.run_item(ctx, Shown::Wheel(pick.kind), pick.item, pick.files, c);
+            }
+        }
         self.cursor = self.track_drag(ctx);
         let device_count = self.devices.lock().unwrap().len();
         if self.open.as_ref().is_some_and(|o| o.shown == Shown::Devices && o.items.len() != device_count) {
@@ -589,7 +593,7 @@ impl eframe::App for CitrusApp {
         crate::jobs::show(&ctx, &self.jobs.visible());
         self.password_prompt(&ctx);
         if self.settings_open {
-            self.settings_open = crate::settings_view::show(&ctx);
+            self.settings_open = crate::settings_view::show(&ctx, self.overlay.is_some());
         }
         self.snapshot(&ctx);
     }

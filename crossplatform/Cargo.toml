@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["citrus-core", "citrus-cli", "citrus-localsend", "citrus-platform", "citrus-app"]
+members = ["citrus-core", "citrus-cli", "citrus-localsend", "citrus-platform", "citrus-wayland", "citrus-app"]
 
 [workspace.package]
 version = "0.1.0"

@@ -3,7 +3,7 @@
 use citrus_core::settings::{self, Modifier, OutputMode, Settings};
 
 /// Draws the window; returns false once it was closed.
-pub fn show(ctx: &egui::Context) -> bool {
+pub fn show(ctx: &egui::Context, portal_keys: bool) -> bool {
     let mut open = true;
     let builder = egui::ViewportBuilder::default().with_title("Citrus Settings").with_inner_size([440.0, 520.0]).with_resizable(false);
     ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("citrus-settings"), builder, |ui, _| {
@@ -20,8 +20,10 @@ pub fn show(ctx: &egui::Context) -> bool {
                 modifier(ui, "Tools", &mut s.tools_modifier);
                 modifier(ui, "Actions", &mut s.actions_modifier);
             });
-            if citrus_platform::session() == citrus_platform::Session::Wayland {
-                ui.checkbox(&mut s.drop_bubble, "Show the drop bubble (Wayland cannot show the wheel while dragging)");
+            if portal_keys {
+                ui.label("On this desktop the keys are global shortcuts: these are the ones Citrus asks for, and the system's shortcut settings decide.");
+            } else if citrus_platform::session() == citrus_platform::Session::Wayland {
+                ui.checkbox(&mut s.drop_bubble, "Show the drop bubble (this desktop cannot show the wheel while dragging)");
             }
             ui.separator();
 

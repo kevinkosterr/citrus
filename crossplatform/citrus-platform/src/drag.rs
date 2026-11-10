@@ -1,6 +1,5 @@
 //! Watching for a file drag anywhere on screen, polled about 60 times a second like the macOS app's
-//! `DragMonitor`. No backend needs a permission or an input hook: Windows and X11 are polled directly,
-//! and Tileception (a Wayland compositor) answers a `drag` command on its socket.
+//! `DragMonitor`. Neither backend needs a permission or an input hook.
 
 use std::path::PathBuf;
 
@@ -28,8 +27,8 @@ impl Mods {
 pub struct DragState {
     /// A drag is under way (left button held and moving, or an XDND drag is owned).
     pub dragging: bool,
-    /// The dragged files when the backend can read them before the drop (X11, Tileception). On
-    /// Windows they arrive when the drag enters the wheel window.
+    /// The dragged files when the backend can read them before the drop (X11). On Windows they
+    /// arrive when the drag enters the wheel window.
     pub files: Vec<PathBuf>,
     pub mods: Mods,
     /// Cursor in physical screen pixels.
@@ -38,16 +37,9 @@ pub struct DragState {
 
 pub trait Backend: Send {
     fn poll(&mut self) -> DragState;
-
-    /// The drag ending is the drop: the wheel window is not told about it, so the slice under the
-    /// cursor when the button goes up is the one picked.
-    fn release_is_drop(&self) -> bool {
-        false
-    }
 }
 
-/// Polls the platform backend; `None` on desktops where drags cannot be seen (other Wayland
-/// compositors, macOS).
+/// Polls the platform backend; `None` on desktops where drags cannot be seen (Wayland, macOS).
 pub struct DragWatcher {
     backend: Box<dyn Backend>,
 }
@@ -60,10 +52,6 @@ impl DragWatcher {
     pub fn poll(&mut self) -> DragState {
         self.backend.poll()
     }
-
-    pub fn release_is_drop(&self) -> bool {
-        self.backend.release_is_drop()
-    }
 }
 
 #[cfg(windows)]
@@ -73,9 +61,6 @@ fn backend() -> Option<Box<dyn Backend>> {
 
 #[cfg(target_os = "linux")]
 fn backend() -> Option<Box<dyn Backend>> {
-    if crate::session() == crate::Session::Tileception {
-        return tileception::Tileception::connect().map(|b| Box::new(b) as Box<dyn Backend>);
-    }
     if crate::session() == crate::Session::Wayland && std::env::var_os("DISPLAY").is_none() {
         return None;
     }
@@ -223,131 +208,6 @@ mod x11_backend {
     }
 }
 
-/// Tileception shows no other program a drag through Wayland itself, but its command socket (the one
-/// `tileception msg` uses) answers `drag` with what is dragged, the pointer and the held keys:
-///
-/// ```text
-/// dragging yes
-/// pointer 812.0,430.5
-/// mods shift ctrl
-/// uri file:///home/me/My%20File.txt
-/// ```
-///
-/// One `uri` line per file; `mods` lists any of `shift ctrl alt super`. A Tileception without the
-/// command replies `error: …`, and Citrus then behaves as on any other Wayland desktop.
-#[cfg(unix)]
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub(crate) mod tileception {
-    use super::*;
-    use std::io::{Read, Write};
-    use std::os::unix::net::UnixStream;
-    use std::time::{Duration, Instant};
-
-    /// How often to ask while nothing is dragged; during a drag every poll asks.
-    const IDLE_INTERVAL: Duration = Duration::from_millis(50);
-    /// The compositor answers from its event loop; never let a stuck one freeze Citrus.
-    const TIMEOUT: Duration = Duration::from_millis(200);
-
-    /// `$TILECEPTION_SOCKET`, which Tileception sets for the programs it starts, else the socket
-    /// named after `$WAYLAND_DISPLAY` in the runtime directory.
-    pub fn socket() -> Option<PathBuf> {
-        if let Some(path) = std::env::var_os("TILECEPTION_SOCKET").filter(|p| !p.is_empty()) {
-            return Some(PathBuf::from(path));
-        }
-        let display = std::env::var("WAYLAND_DISPLAY").ok()?;
-        let path = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join(format!("tileception-{display}.sock"));
-        path.exists().then_some(path)
-    }
-
-    /// Sends one command and returns the reply, as `tileception msg` does.
-    pub fn request(socket: &std::path::Path, command: &str) -> std::io::Result<String> {
-        let mut stream = UnixStream::connect(socket)?;
-        stream.set_read_timeout(Some(TIMEOUT))?;
-        stream.set_write_timeout(Some(TIMEOUT))?;
-        stream.write_all(format!("{command}\n").as_bytes())?;
-        let mut reply = String::new();
-        stream.read_to_string(&mut reply)?;
-        Ok(reply)
-    }
-
-    /// `None` for an error reply or anything that is not the `drag` report.
-    pub fn parse(reply: &str) -> Option<DragState> {
-        let mut state = DragState::default();
-        let mut dragging = None;
-        let mut uris = String::new();
-        for line in reply.lines() {
-            let (key, rest) = line.split_once(' ').unwrap_or((line, ""));
-            match key {
-                "dragging" => dragging = Some(rest.trim() == "yes"),
-                "pointer" => {
-                    let (x, y) = rest.trim().split_once(',')?;
-                    state.cursor = (x.parse::<f64>().ok()?.round() as i32, y.parse::<f64>().ok()?.round() as i32);
-                }
-                "mods" => {
-                    for held in rest.split_whitespace() {
-                        match held {
-                            "shift" => state.mods.shift = true,
-                            "ctrl" => state.mods.control = true,
-                            "alt" => state.mods.alt = true,
-                            "super" => state.mods.meta = true,
-                            _ => {}
-                        }
-                    }
-                }
-                "uri" => {
-                    uris.push_str(rest);
-                    uris.push('\n');
-                }
-                _ => {}
-            }
-        }
-        state.files = if dragging? { parse_uri_list(&uris) } else { Vec::new() };
-        // Text, links and pictures out of a browser are drags too; only files open a wheel.
-        state.dragging = !state.files.is_empty();
-        Some(state)
-    }
-
-    /// Whether the Tileception behind `socket` knows the `drag` command.
-    pub fn supported(socket: &std::path::Path) -> bool {
-        request(socket, "drag").is_ok_and(|reply| parse(&reply).is_some())
-    }
-
-    pub struct Tileception {
-        socket: PathBuf,
-        last: DragState,
-        asked: Option<Instant>,
-    }
-
-    impl Tileception {
-        pub fn connect() -> Option<Tileception> {
-            Some(Tileception::at(socket()?))
-        }
-
-        pub fn at(socket: PathBuf) -> Tileception {
-            Tileception { socket, last: DragState::default(), asked: None }
-        }
-    }
-
-    impl Backend for Tileception {
-        fn poll(&mut self) -> DragState {
-            let idle = !self.last.dragging && self.asked.is_some_and(|t| t.elapsed() < IDLE_INTERVAL);
-            if !idle {
-                self.asked = Some(Instant::now());
-                // A compositor that went away or stopped answering reads as "no drag", keeping the cursor.
-                self.last = request(&self.socket, "drag")
-                    .ok()
-                    .and_then(|reply| parse(&reply))
-                    .unwrap_or(DragState { cursor: self.last.cursor, ..DragState::default() });
-            }
-            self.last.clone()
-        }
-
-        fn release_is_drop(&self) -> bool {
-            true
-        }
-    }
-}
-
 /// `file:///home/me/My%20File.txt` lines → paths. Comments (`#`) and non-file URIs are skipped.
 pub fn parse_uri_list(list: &str) -> Vec<PathBuf> {
     list.lines()
@@ -389,79 +249,5 @@ mod tests {
     fn parses_uri_lists() {
         let list = "# from Nautilus\r\nfile:///home/me/My%20File.txt\r\nfile://localhost/tmp/a%25b\r\nhttps://example.com/x\r\n";
         assert_eq!(parse_uri_list(list), vec![PathBuf::from("/home/me/My File.txt"), PathBuf::from("/tmp/a%b")]);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn parses_tileception_drag_reports() {
-        let st = tileception::parse("dragging yes\npointer 812.4,430.6\nmods shift super\nuri file:///home/me/My%20File.txt\nuri file:///tmp/b.png\n").unwrap();
-        assert!(st.dragging);
-        assert_eq!(st.cursor, (812, 431));
-        assert_eq!(st.mods, Mods { shift: true, control: false, alt: false, meta: true });
-        assert_eq!(st.files, vec![PathBuf::from("/home/me/My File.txt"), PathBuf::from("/tmp/b.png")]);
-
-        // Nothing dragged: the pointer and keys are still reported.
-        let st = tileception::parse("dragging no\npointer 5,6\nmods ctrl alt\n").unwrap();
-        assert!(!st.dragging && st.files.is_empty());
-        assert_eq!((st.cursor, st.mods.control, st.mods.alt), ((5, 6), true, true));
-
-        // Dragged text or a link is not a file drag, and neither is a list not read yet.
-        assert!(!tileception::parse("dragging yes\npointer 1,1\nmods\n").unwrap().dragging);
-        assert!(!tileception::parse("dragging yes\npointer 1,1\nmods shift\nuri https://example.com/x\n").unwrap().dragging);
-
-        // A Tileception without the command, or some other reply.
-        assert_eq!(tileception::parse("error: unknown command \"drag\"\n"), None);
-        assert_eq!(tileception::parse("framed 1 overview false focus none\n"), None);
-        assert_eq!(tileception::parse("dragging yes\npointer nowhere\n"), None);
-    }
-
-    /// A stand-in compositor: answers each connection's one command line with the next reply.
-    #[cfg(unix)]
-    fn fake_tileception(name: &str, replies: Vec<&'static str>) -> PathBuf {
-        use std::io::{BufRead, BufReader, Write};
-        let path = std::env::temp_dir().join(format!("citrus-test-{}-{name}.sock", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
-        std::thread::spawn(move || {
-            for reply in replies {
-                let Ok((mut stream, _)) = listener.accept() else { return };
-                let mut line = String::new();
-                BufReader::new(&stream).read_line(&mut line).unwrap();
-                assert_eq!(line, "drag\n");
-                stream.write_all(reply.as_bytes()).unwrap();
-            }
-        });
-        path
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn polls_tileception_over_its_socket() {
-        let drag = "dragging yes\npointer 100,200\nmods shift\nuri file:///tmp/a.png\n";
-        let path = fake_tileception("poll", vec![drag, drag, "dragging no\npointer 110,210\nmods\n"]);
-        assert!(tileception::supported(&path));
-        let mut backend = tileception::Tileception::at(path.clone());
-        assert!(backend.release_is_drop());
-        let st = backend.poll();
-        assert!(st.dragging && st.mods.shift);
-        assert_eq!((st.cursor, st.files), ((100, 200), vec![PathBuf::from("/tmp/a.png")]));
-        // During a drag every poll asks again, so the drop is seen at once.
-        let st = backend.poll();
-        assert!(!st.dragging && st.files.is_empty());
-        assert_eq!(st.cursor, (110, 210));
-        // The compositor is gone: no drag, and the cursor stays where it was.
-        std::thread::sleep(std::time::Duration::from_millis(60));
-        let st = backend.poll();
-        assert!(!st.dragging);
-        assert_eq!(st.cursor, (110, 210));
-        let _ = std::fs::remove_file(path);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn an_older_tileception_is_not_supported() {
-        let path = fake_tileception("old", vec!["error: unknown command \"drag\"\n"]);
-        assert!(!tileception::supported(&path));
-        let _ = std::fs::remove_file(path);
     }
 }
