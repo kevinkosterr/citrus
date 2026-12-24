@@ -110,7 +110,7 @@ fn reveal(files: &[PathBuf]) -> Result<()> {
 #[cfg(not(windows))]
 fn reveal(files: &[PathBuf]) -> Result<()> {
     // The FileManager1 D-Bus interface selects the items in Nautilus, Dolphin, Nemo, Thunar…
-    let uris: Vec<String> = files.iter().map(|f| format!("\"file://{}\"", f.display())).collect();
+    let uris: Vec<String> = file_uris(files).iter().map(|uri| format!("\"{uri}\"")).collect();
     let array = format!("[{}]", uris.join(","));
     let ok = Command::new("gdbus")
         .args([
@@ -131,6 +131,18 @@ fn reveal(files: &[PathBuf]) -> Result<()> {
         return Ok(());
     }
     bail!("Could not open the file manager")
+}
+
+/// Opens a folder in the file manager.
+pub fn open_folder(dir: &Path) {
+    let program = if cfg!(windows) {
+        "explorer.exe"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    spawn(program, citrus_core::args![dir]);
 }
 
 /// Files on the clipboard the way the file manager puts them there, so Paste copies them.
@@ -176,7 +188,7 @@ fn copy_files(files: &[PathBuf]) -> Result<()> {
 fn copy_files(files: &[PathBuf]) -> Result<()> {
     use std::io::Write;
     // Nautilus and Nemo read x-special/gnome-copied-files; Dolphin and the rest text/uri-list.
-    let uris: Vec<String> = files.iter().map(|f| format!("file://{}", encode_path(f))).collect();
+    let uris = file_uris(files);
     let attempts: [(&str, Vec<&str>, String); 3] = [
         ("wl-copy", vec!["--type", "text/uri-list"], uris.join("\r\n")),
         ("xclip", vec!["-selection", "clipboard", "-t", "x-special/gnome-copied-files"], format!("copy\n{}", uris.join("\n"))),
@@ -198,6 +210,12 @@ fn copy_files(files: &[PathBuf]) -> Result<()> {
     // Last resort: the paths as text, which most apps still paste sensibly.
     arboard::Clipboard::new()?.set_text(files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join("\n"))?;
     Ok(())
+}
+
+/// The files as `file://` URIs, percent-encoded.
+#[cfg(not(windows))]
+pub fn file_uris(files: &[PathBuf]) -> Vec<String> {
+    files.iter().map(|f| format!("file://{}", encode_path(f))).collect()
 }
 
 #[cfg(not(windows))]

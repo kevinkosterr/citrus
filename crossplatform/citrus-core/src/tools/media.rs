@@ -1,7 +1,7 @@
 use super::{each, needs_editor};
-use crate::convert::ffmpeg;
+use crate::convert::{ffmpeg, probe_duration};
 use crate::kind::{FileKind, extension};
-use crate::{Progress, Result, bail, output};
+use crate::{Progress, Result, bail, helpers, output};
 use std::path::{Path, PathBuf};
 
 pub fn run(kind: FileKind, id: &str, files: &[PathBuf], progress: Progress) -> Result<()> {
@@ -56,13 +56,49 @@ pub fn run(kind: FileKind, id: &str, files: &[PathBuf], progress: Progress) -> R
     })
 }
 
-/// Keeps `start…end` seconds without re-encoding when it can; called by the trim window.
+/// The length in seconds, for the trim window.
+pub fn duration(file: &Path) -> Result<f64> {
+    let ffprobe = helpers::current().ffprobe.ok_or_else(|| crate::Error::new("Trimming needs ffprobe, which comes with ffmpeg."))?;
+    match probe_duration(&ffprobe, file) {
+        Some(d) if d > 0.0 => Ok(d),
+        _ => bail!("Cannot read duration"),
+    }
+}
+
+/// Keeps `start…end` seconds; called by the trim window. Re-encodes, as macOS does: copying the
+/// streams could only cut at the nearest keyframe.
 pub fn trim(file: &Path, start: f64, end: f64, progress: Progress) -> Result<PathBuf> {
     if end <= start {
         bail!("The end must come after the start");
     }
-    let out = output::path_for(file, &extension(file), " trimmed");
-    let (ss, to) = (format!("{start:.3}"), format!("{:.3}", end - start));
-    ffmpeg(file, &out, &["-ss", &ss, "-t", &to, "-c", "copy", "-avoid_negative_ts", "make_zero"], progress)?;
+    let video = FileKind::of(file) == FileKind::Video;
+    let out = output::path_for(file, if video { "mp4" } else { "m4a" }, " trimmed");
+    let (ss, t) = (format!("{start:.3}"), format!("{:.3}", end - start));
+    let mut args = vec!["-ss", &ss, "-t", &t];
+    if video {
+        args.extend(["-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]);
+    } else {
+        args.push("-vn");
+    }
+    args.extend(["-c:a", "aac", "-b:a", "192k"]);
+    ffmpeg(file, &out, &args, progress)?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trimming_keeps_the_chosen_seconds() {
+        let Some(ffmpeg) = helpers::current().ffmpeg.filter(|_| helpers::current().ffprobe.is_some()) else { return };
+        let d = tempfile::tempdir().unwrap();
+        for (name, source) in [("a.mp4", "testsrc=d=4:s=64x48"), ("a.wav", "sine=d=4")] {
+            let src = d.path().join(name);
+            helpers::run(&ffmpeg, crate::args!["-v", "error", "-f", "lavfi", "-i", source, &src]).unwrap();
+            assert!((duration(&src).unwrap() - 4.0).abs() < 0.1);
+            let out = trim(&src, 1.0, 2.5, &|_| {}).unwrap();
+            assert!((duration(&out).unwrap() - 1.5).abs() < 0.15, "{}", out.display());
+        }
+    }
 }

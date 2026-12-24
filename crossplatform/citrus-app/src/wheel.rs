@@ -88,6 +88,11 @@ impl Reveal {
         -12f32.to_radians() * (1.0 - self.grown())
     }
 
+    /// Until the last of `n` labels has faded in.
+    pub fn length(n: usize) -> std::time::Duration {
+        std::time::Duration::from_secs_f32((Self::label_start(n) + Self::LABEL).max(Self::GROW))
+    }
+
     pub fn opacity(self) -> f32 {
         (self.elapsed / Self::FADE).clamp(0.0, 1.0)
     }
@@ -173,6 +178,22 @@ pub fn paint(painter: &egui::Painter, c: Pos2, slices: &[Slice], highlighted: Op
     if let Some(h) = hub.hint {
         painter.text(c + Vec2::new(0.0, 31.0), egui::Align2::CENTER_CENTER, h, FontId::proportional(8.5), ink.gamma_multiply(0.7));
     }
+}
+
+/// `paint` on a layer of its own, scaled around the centre as the wheel grows.
+pub fn paint_growing(painter: &egui::Painter, c: Pos2, slices: &[Slice], highlighted: Option<usize>, hub: &Hub, dark: bool, reveal: Reveal) {
+    use egui::emath::TSTransform;
+    let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::new("citrus-wheel"));
+    let around = c.to_vec2();
+    let grow = TSTransform::from_translation(around) * TSTransform::from_scaling(reveal.scale()) * TSTransform::from_translation(-around);
+    painter.ctx().set_transform_layer(layer, grow);
+    paint(&painter.clone().with_layer_id(layer), c, slices, highlighted, hub, dark, reveal);
+}
+
+/// The drop bubble, for desktops where a drag cannot open the wheel by itself.
+pub fn paint_bubble(painter: &egui::Painter, c: Pos2, dark: bool) {
+    painter.circle(c, 28.0, highlight(dark).gamma_multiply(4.0), egui::Stroke::new(1.0, on_accent(dark).gamma_multiply(0.3)));
+    painter.text(c, egui::Align2::CENTER_CENTER, egui_phosphor::regular::ORANGE_SLICE, egui::FontId::proportional(28.0), on_accent(dark));
 }
 
 /// Letter-spaced caps, like the hub label on macOS.

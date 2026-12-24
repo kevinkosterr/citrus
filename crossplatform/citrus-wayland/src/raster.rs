@@ -5,6 +5,7 @@
 use egui::epaint::{ClippedPrimitive, ImageData, Primitive, Vertex};
 use egui::{Color32, TextureId, TexturesDelta};
 use std::collections::HashMap;
+use std::time::Duration;
 
 /// Premultiplied RGBA, row by row.
 pub struct Canvas {
@@ -134,19 +135,39 @@ fn fill(canvas: &mut Canvas, textures: &Textures, texture: TextureId, tri: [Vert
     }
 }
 
-/// Runs one egui frame of `size` points and returns it as pixels at `scale` pixels per point.
-pub fn render(ctx: &egui::Context, textures: &mut Textures, size: f32, scale: f32, mut draw: impl FnMut(&egui::Painter, egui::Rect)) -> Canvas {
-    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(size));
+/// One egui frame, ready to be painted.
+pub struct Frame {
+    primitives: Vec<ClippedPrimitive>,
+    pixels_per_point: f32,
+    /// How soon egui wants to run again.
+    pub repaint_after: Duration,
+}
+
+/// Runs one egui frame at `scale` pixels per point.
+pub fn run(ctx: &egui::Context, textures: &mut Textures, input: egui::RawInput, scale: f32, mut draw: impl FnMut(&mut egui::Ui)) -> Frame {
     ctx.set_pixels_per_point(scale);
-    let input = egui::RawInput { screen_rect: Some(rect), ..Default::default() };
-    let mut output = ctx.run_ui(input, |ui| draw(ui.painter(), rect));
+    let mut output = ctx.run_ui(input, |ui| draw(ui));
     textures.update(&output.textures_delta);
     output.textures_delta.clear();
-    let primitives = ctx.tessellate(output.shapes, output.pixels_per_point);
-    let side = (size * output.pixels_per_point).ceil() as usize;
-    let mut canvas = Canvas::new(side, side);
-    paint(&mut canvas, textures, &primitives, output.pixels_per_point);
-    canvas
+    let repaint_after = output.viewport_output.get(&egui::ViewportId::ROOT).map_or(Duration::MAX, |v| v.repaint_delay);
+    Frame { primitives: ctx.tessellate(output.shapes, output.pixels_per_point), pixels_per_point: output.pixels_per_point, repaint_after }
+}
+
+impl Frame {
+    /// Paints the frame into pixels covering `size` points.
+    pub fn canvas(&self, textures: &Textures, size: egui::Vec2) -> Canvas {
+        let side = |points: f32| (points * self.pixels_per_point).ceil() as usize;
+        let mut canvas = Canvas::new(side(size.x), side(size.y));
+        paint(&mut canvas, textures, &self.primitives, self.pixels_per_point);
+        canvas
+    }
+}
+
+/// Runs one frame of a square of `size` points and returns it as pixels.
+pub fn render(ctx: &egui::Context, textures: &mut Textures, size: f32, scale: f32, mut draw: impl FnMut(&egui::Painter, egui::Rect)) -> Canvas {
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(size));
+    let input = egui::RawInput { screen_rect: Some(rect), ..Default::default() };
+    run(ctx, textures, input, scale, |ui| draw(ui.painter(), rect)).canvas(textures, rect.size())
 }
 
 #[cfg(test)]

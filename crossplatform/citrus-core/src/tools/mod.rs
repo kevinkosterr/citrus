@@ -2,6 +2,7 @@
 //! tools that need a window first (`"editor": true`) expose their real work as functions the UI calls
 //! once the user has chosen (crop rectangle, trim range, password).
 
+pub mod background;
 pub mod image;
 pub mod media;
 pub mod pdf;

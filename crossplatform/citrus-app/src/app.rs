@@ -1,15 +1,21 @@
-//! The app: one transparent, always-on-top window that is the wheel while one is open (and the drop
-//! bubble on Wayland), plus the toast, Settings and the tray. The flow mirrors `DragMonitor`,
+//! The app: one transparent, always-on-top window that is the wheel while one is open, plus the toast,
+//! the dialogs and the tray. On Wayland the wheel and the toast are on the overlay instead (see
+//! `overlay`) and this window only stands behind the dialogs; where there is no overlay it is also the
+//! drop bubble. The flow mirrors `DragMonitor`,
 //! `HotKey` and `WheelController` on macOS.
 
+use crate::dialogs::{Dialogs, Prompt};
+use crate::editors;
 use crate::jobs::Jobs;
+use crate::overlay::{Link, Picked};
+use crate::settings_view::SettingsWindow;
+use crate::shelf::Shelf;
 use crate::wheel::{self, Hub, Reveal, Slice};
 use citrus_core::settings::{self, Modifier};
 use citrus_core::{WheelItem, WheelKind, wheel as wheels};
 use citrus_localsend::{Device, Discovery};
 use citrus_platform::hotkey::HotKey;
 use citrus_platform::{DragWatcher, Mods, actions};
-use egui::emath::TSTransform;
 use egui::{Pos2, Vec2};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,13 +30,13 @@ pub enum Shown {
 }
 
 impl Shown {
-    fn id(self) -> &'static str {
+    pub fn id(self) -> &'static str {
         match self {
             Shown::Wheel(k) => k.id(),
             Shown::Devices => "devices",
         }
     }
-    fn title(self) -> &'static str {
+    pub fn title(self) -> &'static str {
         match self {
             Shown::Wheel(k) => k.title(),
             Shown::Devices => "Send to",
@@ -72,6 +78,9 @@ static KEYBOARD_HINT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| 
 /// A key held when the wheel opens (the shortcut's own Ctrl, say) is not a request to switch wheels.
 const HELD_KEY_GRACE: Duration = Duration::from_millis(400);
 
+/// LocalSend devices answer within this, as on macOS.
+pub const SEARCH_TIME: Duration = Duration::from_secs(6);
+
 pub struct Options {
     pub demo: Option<(PathBuf, WheelKind, PathBuf)>,
     pub wheel: Option<(WheelKind, Vec<PathBuf>)>,
@@ -79,6 +88,12 @@ pub struct Options {
     pub keyboard: bool,
     /// Set unless this is a demo run; see `instance::claim`.
     pub listener: Option<std::net::TcpListener>,
+    /// Wayland with layer-shell: the overlay, which has the wheel and the panels.
+    pub overlay: Option<Link>,
+    /// Whether the window starts out visible.
+    pub visible: bool,
+    pub jobs: Jobs,
+    pub shelf: Shelf,
 }
 
 pub struct CitrusApp {
@@ -88,13 +103,15 @@ pub struct CitrusApp {
     armed_kind: Option<WheelKind>,
     drag_ended_at: Option<Instant>,
     jobs: Jobs,
-    settings_open: bool,
-    password: Option<(String, Vec<PathBuf>, String)>,
-    discovery: Option<Discovery>,
+    shelf: Shelf,
+    dialogs: Dialogs,
+    /// The LocalSend search, and since when.
+    discovery: Option<(Discovery, Instant)>,
     devices: Arc<Mutex<Vec<Device>>>,
     bubble: bool,
-    /// Wayland with a GlobalShortcuts portal and layer-shell: drags get the wheel from the overlay.
-    overlay: Option<crate::drag_wheel::Link>,
+    /// Whether the window is visible.
+    shown: bool,
+    overlay: Option<Link>,
     demo: Option<(PathBuf, u32)>,
     tray: Option<crate::tray::Tray>,
     last_size: Vec2,
@@ -104,6 +121,8 @@ pub struct CitrusApp {
     /// The global shortcut (Linux), and the flag its listener raises when the key is pressed.
     hotkey: Option<HotKey>,
     hotkey_pressed: Arc<AtomicBool>,
+    /// For Settings.
+    hotkey_status: Arc<Mutex<Option<citrus_platform::hotkey::Status>>>,
 }
 
 impl CitrusApp {
@@ -113,14 +132,9 @@ impl CitrusApp {
         cc.egui_ctx.set_fonts(fonts);
         let session = citrus_platform::session();
         let wayland = session == citrus_platform::Session::Wayland && options.demo.is_none();
-        let overlay = if wayland {
-            crate::drag_wheel::start(&cc.egui_ctx).map_err(|e| eprintln!("Citrus: no wheel while dragging here ({e}); using the drop bubble.")).ok()
-        } else {
-            None
-        };
-        if overlay.is_some() && options.wheel.is_none() {
-            // The window was opened for the bubble; without one it stays away until a wheel needs it.
-            cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        let overlay = options.overlay.take();
+        if let Some(link) = &overlay {
+            let _ = link.wake.set(cc.egui_ctx.clone());
         }
         let hotkey_pressed = Arc::new(AtomicBool::new(options.keyboard));
         let hotkey = (cfg!(target_os = "linux") && options.demo.is_none()).then(|| {
@@ -131,15 +145,16 @@ impl CitrusApp {
             })
         });
         let mut app = CitrusApp {
-            watcher: if options.demo.is_some() { None } else { DragWatcher::new() },
+            watcher: if options.demo.is_some() || overlay.is_some() { None } else { DragWatcher::new() },
             open: None,
             armed_kind: None,
             drag_ended_at: None,
-            jobs: Jobs::default(),
-            settings_open: false,
-            password: None,
+            jobs: options.jobs,
+            shelf: options.shelf,
+            dialogs: Dialogs::new(cc.egui_ctx.clone()),
             discovery: None,
             devices: Arc::default(),
+            shown: options.visible,
             bubble: wayland && overlay.is_none() && settings::current().drop_bubble,
             overlay,
             demo: None,
@@ -149,6 +164,7 @@ impl CitrusApp {
             instance: options.listener.take().map(|l| crate::instance::Instance::listen(l, cc.egui_ctx.clone())),
             hotkey,
             hotkey_pressed,
+            hotkey_status: Arc::default(),
         };
         let screen_center = |ctx: &egui::Context| ctx.input(|i| i.viewport().monitor_size).map(|s| (s / 2.0).to_pos2()).unwrap_or(Pos2::new(640.0, 400.0));
         if let Some((file, kind, snapshot)) = options.demo {
@@ -161,10 +177,14 @@ impl CitrusApp {
             }
             app.demo = Some((snapshot, 0));
         } else if let Some((kind, files)) = options.wheel {
-            let c = screen_center(&cc.egui_ctx);
-            app.show(&cc.egui_ctx, Shown::Wheel(kind), files, c, Mode::Click);
+            app.open_on(&cc.egui_ctx, kind, files);
         }
         app
+    }
+
+    fn open_settings(&self) {
+        let overlay = self.overlay.as_ref().map(|link| link.handle.clone());
+        self.dialogs.open("settings", SettingsWindow { overlay, hotkey: self.hotkey_status.clone() });
     }
 
     fn kind_for(mods: Mods) -> Option<WheelKind> {
@@ -176,36 +196,19 @@ impl CitrusApp {
 
     fn items_for(&self, shown: Shown, files: &[PathBuf]) -> Vec<WheelItem> {
         match shown {
-            Shown::Wheel(k) if files.is_empty() => {
-                let _ = k;
-                Vec::new()
-            }
-            Shown::Wheel(k) => {
-                let mut items = wheels::build(k, files);
-                for item in &mut items {
-                    if item.disabled_reason.is_none() {
-                        item.disabled_reason = unsupported_here(&item.id, k);
-                    }
-                }
-                items
-            }
-            Shown::Devices => self
-                .devices
-                .lock()
-                .unwrap()
-                .iter()
-                .map(|d| WheelItem {
-                    id: d.info.fingerprint.clone(),
-                    title: d.alias().to_string(),
-                    subtitle: d.info.device_model.clone(),
-                    symbol: d.symbol().to_string(),
-                    disabled_reason: None,
-                    editor: false,
-                    nested: None,
-                    perform: None,
-                })
-                .collect(),
+            Shown::Wheel(k) => wheel_items(k, files, false),
+            Shown::Devices => device_items(&self.devices.lock().unwrap()),
         }
+    }
+
+    /// Opens a wheel mid-screen on files that are already in hand.
+    fn open_on(&mut self, ctx: &egui::Context, kind: WheelKind, files: Vec<PathBuf>) {
+        if let Some(link) = &self.overlay {
+            link.handle.open(kind.id(), files);
+            return;
+        }
+        let center = ctx.input(|i| i.viewport().monitor_size).map(|s| (s / 2.0).to_pos2()).unwrap_or(Pos2::new(640.0, 400.0));
+        self.show(ctx, Shown::Wheel(kind), files, center, Mode::Click);
     }
 
     fn show(&mut self, ctx: &egui::Context, shown: Shown, files: Vec<PathBuf>, center: Pos2, mode: Mode) {
@@ -213,6 +216,7 @@ impl CitrusApp {
         // Only a wheel that was not already up grows in; switching wheels swaps in place.
         let animate = self.open.is_none() && settings::current().animate_wheel;
         self.open = Some(Open { shown, files, items, highlighted: None, mode, center, opened: Instant::now(), animate, keyboard: false, held: None });
+        self.shown = true;
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
     }
@@ -223,6 +227,10 @@ impl CitrusApp {
         let files = citrus_platform::selection::copied_files();
         if files.is_empty() {
             self.jobs.notice("Nothing copied", "Copy one or more files in your file manager (Ctrl+C), then press the key again.");
+            return;
+        }
+        if self.overlay.is_some() {
+            self.open_on(ctx, WheelKind::Convert, files);
             return;
         }
         let center = self.keyboard_center(ctx);
@@ -273,14 +281,13 @@ impl CitrusApp {
         }
     }
 
+    /// The window hides itself once nothing needs it, see `logic`.
     fn close(&mut self, ctx: &egui::Context) {
         if self.open.as_ref().is_some_and(|o| o.shown == Shown::Devices) {
             self.discovery = None;
         }
         self.open = None;
-        if !self.bubble {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-        }
+        ctx.request_repaint();
     }
 
     /// Runs the picked slice on `files`.
@@ -288,42 +295,58 @@ impl CitrusApp {
         let Some(open) = &self.open else { return };
         let Some(item) = open.items.get(index).cloned() else { return };
         let (shown, center) = (open.shown, open.center);
-        self.run_item(ctx, shown, item, files, center);
+        if let Some(reason) = item.disabled_reason {
+            self.jobs.notice(item.title, reason);
+            self.close(ctx);
+            return;
+        }
+        match shown {
+            Shown::Wheel(_) if item.nested.is_some() => self.start_devices(ctx, files, center),
+            Shown::Wheel(kind) => {
+                self.close(ctx);
+                self.run_item(ctx, kind, item, files);
+            }
+            Shown::Devices => {
+                let device = self.devices.lock().unwrap().iter().find(|d| d.info.fingerprint == item.id).cloned();
+                self.close(ctx);
+                if let Some(device) = device {
+                    self.send(ctx, device, files);
+                }
+            }
+        }
     }
 
-    /// Runs `item` of the wheel `shown`; `center` is where a nested wheel opens.
-    fn run_item(&mut self, ctx: &egui::Context, shown: Shown, item: WheelItem, files: Vec<PathBuf>, center: Pos2) {
-        if let Some(reason) = &item.disabled_reason {
-            self.jobs.notice(item.title.clone(), reason.clone());
-            self.close(ctx);
-            return;
-        }
-        if shown == Shown::Devices {
-            let device = self.devices.lock().unwrap().iter().find(|d| d.info.fingerprint == item.id).cloned();
-            self.close(ctx);
-            if let Some(device) = device {
-                self.jobs.run(format!("Sending to {}", device.alias()), ctx.clone(), move |p| {
-                    // A PIN prompt needs a window of its own; until then PIN-protected receivers decline.
-                    citrus_localsend::send(&files, &device, &|| None, &|x| p(x))
-                });
-            }
-            return;
-        }
-        if item.nested.is_some() {
-            self.start_devices(ctx, files, center);
-            return;
-        }
-        self.close(ctx);
+    fn send(&self, ctx: &egui::Context, device: Device, files: Vec<PathBuf>) {
+        let dialogs = self.dialogs.clone();
+        self.jobs.run(format!("Sending to {}", device.alias()), files.clone(), ctx.clone(), move |p| {
+            let pin = || {
+                dialogs.ask(|answer| Prompt {
+                    title: format!("PIN for {}", device.alias()),
+                    message: "This device asks for a PIN before it accepts files.".into(),
+                    confirm: "Send",
+                    secret: false,
+                    text: String::new(),
+                    answer,
+                })
+            };
+            citrus_localsend::send(&files, &device, &pin, &|x| p(x)).map(|()| true)
+        });
+    }
+
+    /// Runs a slice of the wheel `kind`.
+    fn run_item(&mut self, ctx: &egui::Context, kind: WheelKind, item: WheelItem, files: Vec<PathBuf>) {
         if item.perform.is_none() {
             self.action(&item, files);
             return;
         }
-        if matches!(item.id.as_str(), "password" | "unlock") && shown == Shown::Wheel(WheelKind::Tools) {
-            self.password = Some((item.id.clone(), files, String::new()));
-            return;
-        }
-        let title = item.title.clone();
-        self.jobs.run(title, ctx.clone(), move |p| item.run(&files, &|x| p(x)));
+        let dialogs = self.dialogs.clone();
+        self.jobs.run(item.title.clone(), files.clone(), ctx.clone(), move |p| match (kind, item.id.as_str()) {
+            (WheelKind::Tools, "crop") => editors::crop(&files, &dialogs, p),
+            (WheelKind::Tools, "trim") => editors::trim(&files, &dialogs, p),
+            (WheelKind::Tools, "background") => editors::add_background(&files, &dialogs, p),
+            (WheelKind::Tools, id @ ("password" | "unlock")) => password(id == "password", &files, &dialogs, p),
+            _ => item.run(&files, &|x| p(x)).map(|()| true),
+        });
     }
 
     fn action(&mut self, item: &WheelItem, files: Vec<PathBuf>) {
@@ -333,6 +356,10 @@ impl CitrusApp {
                 Some(dest) => actions::move_to(&files, &dest).map(|_| true),
                 None => Ok(true),
             },
+            "float" => {
+                self.shelf.show(files);
+                Ok(true)
+            }
             id => actions::perform(id, &files),
         };
         match result {
@@ -346,10 +373,11 @@ impl CitrusApp {
         let devices = self.devices.clone();
         devices.lock().unwrap().clear();
         let repaint = ctx.clone();
-        self.discovery = Some(Discovery::start(move |found| {
+        let discovery = Discovery::start(move |found| {
             *devices.lock().unwrap() = found;
             repaint.request_repaint();
-        }));
+        });
+        self.discovery = Some((discovery, Instant::now()));
         self.show(ctx, Shown::Devices, files, center, Mode::Click);
     }
 
@@ -500,7 +528,8 @@ impl CitrusApp {
         let (size, origin) = match &self.open {
             Some(o) => (Vec2::splat(wheel::SIZE), Some(o.center - Vec2::splat(wheel::SIZE / 2.0))),
             None if self.bubble => (Vec2::splat(64.0), None),
-            None => return,
+            // Only there because the dialogs need a parent.
+            None => (Vec2::splat(1.0), None),
         };
         if size != self.last_size {
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
@@ -521,33 +550,15 @@ impl CitrusApp {
                 Some(open) => {
                     let slices = slices_of(&open.items);
                     let file_label = file_label(&open.files);
-                    let hint = match (open.shown, open.mode, open.items.is_empty()) {
-                        (Shown::Devices, _, true) => Some("Searching…"),
-                        (Shown::Devices, _, false) => Some("click a device · esc cancel"),
-                        (_, Mode::Click, _) if open.keyboard => Some(KEYBOARD_HINT.as_str()),
-                        (_, Mode::Click, _) => Some("click · arrows · enter · tab"),
-                        _ => None,
-                    };
+                    let searching = self.discovery.as_ref().map(|(_, since)| since.elapsed());
+                    let hint = hint(open.shown, open.mode == Mode::Click, open.keyboard, open.items.is_empty(), searching);
                     let hub = Hub { kind: open.shown.id(), title: open.shown.title(), file_label, hint };
                     // Demo snapshots are taken a few frames in, so they skip the animation.
                     let reveal = if open.animate && self.demo.is_none() { Reveal { elapsed: open.opened.elapsed().as_secs_f32() } } else { Reveal::DONE };
-                    // The wheel has its own layer so it can be scaled around its centre as it grows.
-                    let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::new("citrus-wheel"));
-                    let c = rect.center().to_vec2();
-                    let grow = TSTransform::from_translation(c) * TSTransform::from_scaling(reveal.scale()) * TSTransform::from_translation(-c);
-                    ctx.set_transform_layer(layer, grow);
-                    wheel::paint(&painter.clone().with_layer_id(layer), rect.center(), &slices, open.highlighted, &hub, dark, reveal);
+                    wheel::paint_growing(painter, rect.center(), &slices, open.highlighted, &hub, dark, reveal);
                 }
                 None if self.bubble => {
-                    let c = rect.center();
-                    painter.circle(c, 28.0, wheel::highlight(dark).gamma_multiply(4.0), egui::Stroke::new(1.0, wheel::on_accent(dark).gamma_multiply(0.3)));
-                    painter.text(
-                        c,
-                        egui::Align2::CENTER_CENTER,
-                        egui_phosphor::regular::ORANGE_SLICE,
-                        egui::FontId::proportional(28.0),
-                        wheel::on_accent(dark),
-                    );
+                    wheel::paint_bubble(painter, rect.center(), dark);
                     // The bubble is the drag handle for moving it around.
                     let resp = ui.interact(rect, ui.id().with("bubble"), egui::Sense::drag());
                     if resp.drag_started() {
@@ -556,51 +567,6 @@ impl CitrusApp {
                 }
                 None => {}
             }
-        });
-    }
-
-    fn password_prompt(&mut self, ctx: &egui::Context) {
-        let Some((id, _, buf)) = &mut self.password else { return };
-        let protect = id == "password";
-        let mut done: Option<bool> = None;
-        let builder = egui::ViewportBuilder::default()
-            .with_title(if protect { "Protect PDF" } else { "Unlock PDF" })
-            .with_inner_size([340.0, 130.0])
-            .with_always_on_top()
-            .with_resizable(false);
-        ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("citrus-password"), builder, |ui, _| {
-            egui::CentralPanel::default().show(ui, |ui| {
-                ui.label(if protect { "Opening the copy will require this password." } else { "Enter the PDF's password to save an unlocked copy." });
-                ui.add(egui::TextEdit::singleline(buf).password(true).desired_width(f32::INFINITY)).request_focus();
-                ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                        done = Some(false);
-                    }
-                    if ui.button(if protect { "Protect" } else { "Unlock" }).clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        done = Some(true);
-                    }
-                });
-            });
-            if ui.input(|i| i.viewport().close_requested()) {
-                done = Some(false);
-            }
-        });
-        let Some(go) = done else { return };
-        let (_, files, pw) = self.password.take().unwrap();
-        if !go || pw.is_empty() {
-            return;
-        }
-        let title = if protect { "Password" } else { "Remove password" };
-        self.jobs.run(title.into(), ctx.clone(), move |p| {
-            for f in &files {
-                if protect {
-                    citrus_core::tools::pdf::protect(f, &pw)?;
-                } else {
-                    citrus_core::tools::pdf::unlock(f, &pw)?;
-                }
-            }
-            p(1.0);
-            Ok(())
         });
     }
 
@@ -646,14 +612,68 @@ pub(crate) fn file_label(files: &[PathBuf]) -> String {
     }
 }
 
-/// Slices the macOS app has but this build cannot run yet (they need an editor window or a drag
-/// source of our own).
-pub(crate) fn unsupported_here(id: &str, kind: WheelKind) -> Option<String> {
-    match (kind, id) {
-        (WheelKind::Tools, "crop" | "trim" | "background") => Some("This editor is not available on Windows and Linux yet.".into()),
-        (WheelKind::Actions, "float") => Some("The Float shelf is not available on Windows and Linux yet.".into()),
-        _ => None,
+pub(crate) fn wheel_items(kind: WheelKind, files: &[PathBuf], overlay: bool) -> Vec<WheelItem> {
+    if files.is_empty() {
+        return Vec::new();
     }
+    let mut items = wheels::build(kind, files);
+    for item in &mut items {
+        // The shelf has to start drags, which only the overlay can.
+        if kind == WheelKind::Actions && item.id == "float" && !overlay && item.disabled_reason.is_none() {
+            item.disabled_reason = Some("The Float shelf is not available on this desktop yet.".into());
+        }
+    }
+    items
+}
+
+pub(crate) fn device_items(devices: &[Device]) -> Vec<WheelItem> {
+    devices
+        .iter()
+        .map(|d| WheelItem {
+            id: d.info.fingerprint.clone(),
+            title: d.alias().to_string(),
+            subtitle: d.info.device_model.clone(),
+            symbol: d.symbol().to_string(),
+            disabled_reason: None,
+            editor: false,
+            nested: None,
+            perform: None,
+        })
+        .collect()
+}
+
+/// The hub's last line: what to do next. `searching` is how long the LocalSend search has run.
+pub(crate) fn hint(shown: Shown, click: bool, keyboard: bool, empty: bool, searching: Option<Duration>) -> Option<&'static str> {
+    match shown {
+        Shown::Devices if !empty => Some("click a device · esc cancel"),
+        Shown::Devices if searching.is_some_and(|t| t >= SEARCH_TIME) => Some("No devices found"),
+        Shown::Devices => Some("Searching…"),
+        Shown::Wheel(_) if keyboard => Some(KEYBOARD_HINT.as_str()),
+        Shown::Wheel(_) if click => Some("click · arrows · enter · tab"),
+        Shown::Wheel(_) => None,
+    }
+}
+
+/// Protects the PDFs with a password asked for here, or takes it off.
+fn password(protect: bool, files: &[PathBuf], dialogs: &Dialogs, progress: &(dyn Fn(f64) + Sync)) -> citrus_core::Result<bool> {
+    let password = dialogs.ask(|answer| Prompt {
+        title: if protect { "Protect PDF" } else { "Unlock PDF" }.into(),
+        message: if protect { "Opening the copy will require this password." } else { "Enter the PDF's password to save an unlocked copy." }.into(),
+        confirm: if protect { "Protect" } else { "Unlock" },
+        secret: true,
+        text: String::new(),
+        answer,
+    });
+    let Some(password) = password else { return Ok(false) };
+    for file in files {
+        if protect {
+            citrus_core::tools::pdf::protect(file, &password)?;
+        } else {
+            citrus_core::tools::pdf::unlock(file, &password)?;
+        }
+    }
+    progress(1.0);
+    Ok(true)
 }
 
 impl eframe::App for CitrusApp {
@@ -663,34 +683,38 @@ impl eframe::App for CitrusApp {
 
     /// Runs while the window is hidden too, so drags are noticed when no wheel is up.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        ctx.request_repaint_after(Duration::from_millis(16));
+        // Drags are polled for; with the overlay only the tray is.
+        ctx.request_repaint_after(Duration::from_millis(if self.overlay.is_some() { 100 } else { 16 }));
         if let Some(tray) = &self.tray {
             match tray.poll() {
-                Some(crate::tray::Command::Settings) => self.settings_open = true,
+                Some(crate::tray::Command::Settings) => self.open_settings(),
                 Some(crate::tray::Command::Quit) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
                 None => {}
             }
         }
         match self.instance.as_ref().and_then(|i| i.take()) {
             Some(crate::instance::Request::Wheel(kind, files)) if !files.is_empty() => {
-                let c = ctx.input(|i| i.viewport().monitor_size).map(|s| (s / 2.0).to_pos2()).unwrap_or(Pos2::new(640.0, 400.0));
-                self.show(ctx, Shown::Wheel(kind), files, c, Mode::Click);
+                self.open_on(ctx, kind, files);
             }
             Some(crate::instance::Request::Keyboard) => self.hotkey_pressed.store(true, Ordering::Relaxed),
-            Some(crate::instance::Request::Settings) => self.settings_open = true,
+            Some(crate::instance::Request::Settings) => self.open_settings(),
             _ => {}
         }
         if let Some(link) = &self.overlay {
-            link.dark.store(ctx.theme() == egui::Theme::Dark, std::sync::atomic::Ordering::Relaxed);
-            // A slice picked on the overlay; a nested wheel (LocalSend) opens mid-screen in the window.
-            if let Ok(pick) = link.picked.try_recv() {
-                let c = ctx.input(|i| i.viewport().monitor_size).map(|s| (s / 2.0).to_pos2()).unwrap_or(Pos2::new(640.0, 400.0));
-                self.run_item(ctx, Shown::Wheel(pick.kind), pick.item, pick.files, c);
+            let theme = if link.dark.load(Ordering::Relaxed) { egui::Theme::Dark } else { egui::Theme::Light };
+            if ctx.theme() != theme {
+                ctx.set_theme(theme);
+            }
+            match link.picked.try_recv() {
+                Ok(Picked::Item { kind, item, files }) => self.run_item(ctx, kind, item, files),
+                Ok(Picked::Device { device, files }) => self.send(ctx, device, files),
+                Err(_) => {}
             }
         }
         self.cursor = self.track_drag(ctx);
         if let Some(hotkey) = &mut self.hotkey {
             hotkey.apply(settings::current().hot_key.as_deref());
+            *self.hotkey_status.lock().unwrap() = Some(hotkey.status());
         }
         if self.hotkey_pressed.swap(false, Ordering::Relaxed) {
             self.show_for_keyboard(ctx);
@@ -702,6 +726,14 @@ impl eframe::App for CitrusApp {
             open.items = items;
             open.highlighted = open.highlighted.filter(|h| *h < open.items.len());
         }
+        // Dialogs and the toast are only drawn while this window, their parent, is there; it is a
+        // clear pixel then.
+        let toast = self.overlay.is_none() && !self.jobs.visible().is_empty();
+        let needed = self.open.is_some() || self.bubble || self.demo.is_some() || self.dialogs.any() || toast;
+        if needed != self.shown {
+            self.shown = needed;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(needed));
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -709,11 +741,10 @@ impl eframe::App for CitrusApp {
         self.handle_input(&ctx, self.cursor);
         self.place_window(&ctx);
         self.draw(ui);
-        crate::jobs::show(&ctx, &self.jobs.visible());
-        self.password_prompt(&ctx);
-        if self.settings_open {
-            self.settings_open = crate::settings_view::show(&ctx, self.overlay.is_some(), self.hotkey.as_ref().map(HotKey::status));
+        if self.overlay.is_none() {
+            crate::jobs::show(&ctx, &self.jobs);
         }
+        self.dialogs.show();
         self.snapshot(&ctx);
     }
 }
