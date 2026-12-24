@@ -1,16 +1,18 @@
 //! The app: one transparent, always-on-top window that is the wheel while one is open (and the drop
-//! bubble on Wayland), plus the toast, Settings and the tray. The flow mirrors `DragMonitor` and
-//! `WheelController` on macOS.
+//! bubble on Wayland), plus the toast, Settings and the tray. The flow mirrors `DragMonitor`,
+//! `HotKey` and `WheelController` on macOS.
 
 use crate::jobs::Jobs;
 use crate::wheel::{self, Hub, Reveal, Slice};
 use citrus_core::settings::{self, Modifier};
 use citrus_core::{WheelItem, WheelKind, wheel as wheels};
 use citrus_localsend::{Device, Discovery};
+use citrus_platform::hotkey::HotKey;
 use citrus_platform::{DragWatcher, Mods, actions};
 use egui::emath::TSTransform;
 use egui::{Pos2, Vec2};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -55,11 +57,26 @@ struct Open {
     opened: Instant,
     /// Grow in from the centre (the setting, read when the wheel opened).
     animate: bool,
+    /// Opened by the keyboard shortcut: a slice is always highlighted, as in keyboard mode on macOS.
+    keyboard: bool,
+    /// The wheel whose key was held on the last frame; a wheel switches when this changes.
+    held: Option<WheelKind>,
 }
+
+/// "← → choose · ⏎ apply", as on macOS, with icons for the keys (the text font lacks those glyphs).
+static KEYBOARD_HINT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    use egui_phosphor::regular::{ARROW_ELBOW_DOWN_LEFT, ARROW_LEFT, ARROW_RIGHT};
+    format!("{ARROW_LEFT} {ARROW_RIGHT} choose · {ARROW_ELBOW_DOWN_LEFT} apply")
+});
+
+/// A key held when the wheel opens (the shortcut's own Ctrl, say) is not a request to switch wheels.
+const HELD_KEY_GRACE: Duration = Duration::from_millis(400);
 
 pub struct Options {
     pub demo: Option<(PathBuf, WheelKind, PathBuf)>,
     pub wheel: Option<(WheelKind, Vec<PathBuf>)>,
+    /// Started with `--keyboard`.
+    pub keyboard: bool,
     /// Set unless this is a demo run; see `instance::claim`.
     pub listener: Option<std::net::TcpListener>,
 }
@@ -82,6 +99,9 @@ pub struct CitrusApp {
     /// Platform cursor from the last poll, in physical pixels.
     cursor: Option<(i32, i32)>,
     instance: Option<crate::instance::Instance>,
+    /// The global shortcut (Linux), and the flag its listener raises when the key is pressed.
+    hotkey: Option<HotKey>,
+    hotkey_pressed: Arc<AtomicBool>,
 }
 
 impl CitrusApp {
@@ -90,6 +110,14 @@ impl CitrusApp {
         egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
         cc.egui_ctx.set_fonts(fonts);
         let session = citrus_platform::session();
+        let hotkey_pressed = Arc::new(AtomicBool::new(options.keyboard));
+        let hotkey = (cfg!(target_os = "linux") && options.demo.is_none()).then(|| {
+            let (pressed, repaint) = (hotkey_pressed.clone(), cc.egui_ctx.clone());
+            HotKey::new(move || {
+                pressed.store(true, Ordering::Relaxed);
+                repaint.request_repaint();
+            })
+        });
         let mut app = CitrusApp {
             watcher: if options.demo.is_some() { None } else { DragWatcher::new() },
             open: None,
@@ -106,6 +134,8 @@ impl CitrusApp {
             last_size: Vec2::ZERO,
             cursor: None,
             instance: options.listener.take().map(|l| crate::instance::Instance::listen(l, cc.egui_ctx.clone())),
+            hotkey,
+            hotkey_pressed,
         };
         let screen_center = |ctx: &egui::Context| ctx.input(|i| i.viewport().monitor_size).map(|s| (s / 2.0).to_pos2()).unwrap_or(Pos2::new(640.0, 400.0));
         if let Some((file, kind, snapshot)) = options.demo {
@@ -113,6 +143,8 @@ impl CitrusApp {
             app.show(&cc.egui_ctx, Shown::Wheel(kind), vec![file], c, Mode::Click);
             if let Some(o) = &mut app.open {
                 o.highlighted = Some(0);
+                // CITRUS_DEMO_KEYS=1 renders keyboard mode, as on macOS.
+                o.keyboard = std::env::var_os("CITRUS_DEMO_KEYS").is_some();
             }
             app.demo = Some((snapshot, 0));
         } else if let Some((kind, files)) = options.wheel {
@@ -167,9 +199,65 @@ impl CitrusApp {
         let items = self.items_for(shown, &files);
         // Only a wheel that was not already up grows in; switching wheels swaps in place.
         let animate = self.open.is_none() && settings::current().animate_wheel;
-        self.open = Some(Open { shown, files, items, highlighted: None, mode, center, opened: Instant::now(), animate });
+        self.open = Some(Open { shown, files, items, highlighted: None, mode, center, opened: Instant::now(), animate, keyboard: false, held: None });
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+
+    /// Opens the Convert wheel on the copied files, driven by the keys: `showForKeyboard` on macOS,
+    /// with the clipboard standing in for Finder's selection.
+    fn show_for_keyboard(&mut self, ctx: &egui::Context) {
+        let files = citrus_platform::selection::copied_files();
+        if files.is_empty() {
+            self.jobs.notice("Nothing copied", "Copy one or more files in your file manager (Ctrl+C), then press the key again.");
+            return;
+        }
+        let center = self.keyboard_center(ctx);
+        self.show(ctx, Shown::Wheel(WheelKind::Convert), files, center, Mode::Click);
+        self.enter_keyboard_mode(None);
+    }
+
+    /// Under the cursor where the desktop tells us where that is, kept on screen; Wayland does not,
+    /// so there the wheel opens in the middle of the screen.
+    fn keyboard_center(&self, ctx: &egui::Context) -> Pos2 {
+        let screen = ctx.input(|i| i.viewport().monitor_size).unwrap_or(Vec2::new(1280.0, 800.0));
+        let middle = (screen / 2.0).to_pos2();
+        let half = wheel::SIZE / 2.0;
+        match self.cursor {
+            Some((x, y)) if citrus_platform::session() != citrus_platform::Session::Wayland => {
+                let ppp = ctx.pixels_per_point();
+                let p = Pos2::new(x as f32 / ppp, y as f32 / ppp);
+                // Only the monitor the window is on is known; leave a cursor on another one alone.
+                let on_this_monitor = (0.0..=screen.x).contains(&p.x) && (0.0..=screen.y).contains(&p.y);
+                if on_this_monitor && screen.x > wheel::SIZE && screen.y > wheel::SIZE {
+                    Pos2::new(p.x.clamp(half, screen.x - half), p.y.clamp(half, screen.y - half))
+                } else {
+                    p
+                }
+            }
+            _ => middle,
+        }
+    }
+
+    /// Marks the open wheel as keyboard-driven and highlights its first usable slice.
+    fn enter_keyboard_mode(&mut self, held: Option<WheelKind>) {
+        if let Some(o) = &mut self.open {
+            o.keyboard = true;
+            o.held = held;
+            o.highlighted = Some(o.items.iter().position(|i| i.disabled_reason.is_none()).unwrap_or(0));
+        }
+    }
+
+    /// Swaps the open wheel for another one in place (Tab, or holding that wheel's key).
+    fn switch(&mut self, ctx: &egui::Context, kind: WheelKind) {
+        let Some(open) = &self.open else { return };
+        let (files, center, keyboard, held) = (open.files.clone(), open.center, open.keyboard, open.held);
+        self.show(ctx, Shown::Wheel(kind), files, center, Mode::Click);
+        if keyboard {
+            self.enter_keyboard_mode(held);
+        } else if let Some(o) = &mut self.open {
+            o.held = held;
+        }
     }
 
     fn close(&mut self, ctx: &egui::Context) {
@@ -288,19 +376,21 @@ impl CitrusApp {
                 i.key_pressed(egui::Key::Enter),
                 i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowDown),
                 i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowUp),
-                i.key_pressed(egui::Key::Tab),
+                i.key_pressed(egui::Key::Tab).then_some(!i.modifiers.shift),
                 i.pointer.primary_clicked(),
             );
-            (hovered, dropped, i.modifiers, i.pointer.hover_pos(), keys)
+            // A pointer resting on a slice must not take the highlight back from the arrow keys.
+            let pointer = i.pointer.hover_pos().map(|p| (p, i.pointer.delta() != Vec2::ZERO || i.pointer.any_pressed()));
+            (hovered, dropped, i.modifiers, pointer, keys)
         });
         let (esc, enter, next, prev, tab, clicked) = keys;
         let ppp = ctx.pixels_per_point();
         let window_origin = ctx.input(|i| i.viewport().outer_rect.map(|r| r.min)).unwrap_or(Pos2::ZERO);
 
         // Bubble: files dropped on it open the wheel for the key held at the drop.
+        let held = Self::kind_for(Mods { shift: mods.shift, control: mods.ctrl, alt: mods.alt, meta: mods.command && !mods.ctrl });
         if self.open.is_none() && !dropped.is_empty() {
-            let m = Mods { shift: mods.shift, control: mods.ctrl, alt: mods.alt, meta: mods.command && !mods.ctrl };
-            let kind = Self::kind_for(m).unwrap_or(WheelKind::Convert);
+            let kind = held.unwrap_or(WheelKind::Convert);
             let c = window_origin + Vec2::splat(32.0);
             self.show(ctx, Shown::Wheel(kind), dropped, c, Mode::Click);
             return;
@@ -320,13 +410,15 @@ impl CitrusApp {
         // window gets no pointer events then), egui's pointer otherwise.
         // A demo keeps its highlight wherever the real pointer happens to be.
         let pointer = if self.demo.is_some() { None } else { pointer };
-        let rel = match (open.mode, cursor, pointer) {
-            (Mode::Drop, Some((x, y)), _) => Some(Pos2::new(x as f32 / ppp, y as f32 / ppp) - open.center),
-            (_, _, Some(p)) => Some(p - Pos2::new(wheel::SIZE / 2.0, wheel::SIZE / 2.0)),
-            _ => None,
+        let (rel, moved) = match (open.mode, cursor, pointer) {
+            (Mode::Drop, Some((x, y)), _) => (Some(Pos2::new(x as f32 / ppp, y as f32 / ppp) - open.center), true),
+            (_, _, Some((p, moved))) => (Some(p - Pos2::new(wheel::SIZE / 2.0, wheel::SIZE / 2.0)), moved),
+            _ => (None, false),
         };
         let n = open.items.len();
-        if let Some(rel) = rel {
+        if let Some(rel) = rel
+            && moved
+        {
             let h = wheel::hit(rel, n);
             if h.is_some() || open.mode == Mode::Drop {
                 open.highlighted = h;
@@ -350,12 +442,31 @@ impl CitrusApp {
             self.close(ctx);
             return;
         }
-        if tab {
+        if let Some(forward) = tab {
             if let Shown::Wheel(k) = open.shown {
-                let next = WheelKind::ALL[(WheelKind::ALL.iter().position(|w| *w == k).unwrap() + 1) % 3];
-                let (files, center) = (open.files.clone(), open.center);
-                self.show(ctx, Shown::Wheel(next), files, center, Mode::Click);
+                let i = WheelKind::ALL.iter().position(|w| *w == k).unwrap();
+                self.switch(ctx, WheelKind::ALL[(i + if forward { 1 } else { 2 }) % 3]);
             }
+            return;
+        }
+        // Holding another wheel's key switches to it, like `flagsChanged` on macOS: only a key that
+        // goes down while the wheel is up counts.
+        if open.mode == Mode::Click && held != open.held {
+            open.held = held;
+            if let (Some(k), Shown::Wheel(cur)) = (held, open.shown)
+                && k != cur
+                && open.opened.elapsed() > HELD_KEY_GRACE
+            {
+                self.switch(ctx, k);
+                return;
+            }
+        }
+        // Enter on a greyed-out slice says why and leaves the wheel up.
+        if enter
+            && let Some(item) = open.highlighted.and_then(|i| open.items.get(i))
+            && let Some(reason) = &item.disabled_reason
+        {
+            self.jobs.notice(item.title.clone(), reason.clone());
             return;
         }
         let picked =
@@ -410,6 +521,7 @@ impl CitrusApp {
                     let hint = match (open.shown, open.mode, open.items.is_empty()) {
                         (Shown::Devices, _, true) => Some("Searching…"),
                         (Shown::Devices, _, false) => Some("click a device · esc cancel"),
+                        (_, Mode::Click, _) if open.keyboard => Some(KEYBOARD_HINT.as_str()),
                         (_, Mode::Click, _) => Some("click · arrows · enter · tab"),
                         _ => None,
                     };
@@ -539,10 +651,17 @@ impl eframe::App for CitrusApp {
                 let c = ctx.input(|i| i.viewport().monitor_size).map(|s| (s / 2.0).to_pos2()).unwrap_or(Pos2::new(640.0, 400.0));
                 self.show(ctx, Shown::Wheel(kind), files, c, Mode::Click);
             }
+            Some(crate::instance::Request::Keyboard) => self.hotkey_pressed.store(true, Ordering::Relaxed),
             Some(crate::instance::Request::Settings) => self.settings_open = true,
             _ => {}
         }
         self.cursor = self.track_drag(ctx);
+        if let Some(hotkey) = &mut self.hotkey {
+            hotkey.apply(settings::current().hot_key.as_deref());
+        }
+        if self.hotkey_pressed.swap(false, Ordering::Relaxed) {
+            self.show_for_keyboard(ctx);
+        }
         let device_count = self.devices.lock().unwrap().len();
         if self.open.as_ref().is_some_and(|o| o.shown == Shown::Devices && o.items.len() != device_count) {
             let items = self.items_for(Shown::Devices, &[]);
@@ -560,7 +679,7 @@ impl eframe::App for CitrusApp {
         crate::jobs::show(&ctx, &self.jobs.visible());
         self.password_prompt(&ctx);
         if self.settings_open {
-            self.settings_open = crate::settings_view::show(&ctx);
+            self.settings_open = crate::settings_view::show(&ctx, self.hotkey.as_ref().map(HotKey::status));
         }
         self.snapshot(&ctx);
     }
