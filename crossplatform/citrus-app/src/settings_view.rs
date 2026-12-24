@@ -1,21 +1,32 @@
 //! Settings, with the same sections as `SettingsView` on macOS. Every change is saved at once.
 
+use crate::dialogs::{Dialog, Next};
+use citrus_core::WheelKind;
 use citrus_core::settings::{self, Modifier, OutputMode, Settings};
 use citrus_platform::hotkey::{self, Status};
+use citrus_wayland::{Handle, Keys};
+use std::sync::{Arc, Mutex};
 
-/// Draws the window; returns false once it was closed. `portal_keys` is set where the wheel keys are
-/// global shortcuts (the Wayland overlay); `hotkey` is the keyboard shortcut's state, where this
-/// desktop has one.
-pub fn show(ctx: &egui::Context, portal_keys: bool, hotkey: Option<Status>) -> bool {
-    let mut open = true;
-    let builder = egui::ViewportBuilder::default().with_title("Citrus Settings").with_inner_size([440.0, 660.0]).with_resizable(false);
-    ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("citrus-settings"), builder, |ui, _| {
-        if ui.input(|i| i.viewport().close_requested()) {
-            open = false;
-        }
+pub struct SettingsWindow {
+    /// Set where the wheel keys are global shortcuts of the desktop.
+    pub overlay: Option<Handle>,
+    /// The keyboard shortcut's state, where this desktop has one.
+    pub hotkey: Arc<Mutex<Option<Status>>>,
+}
+
+impl Dialog for SettingsWindow {
+    fn title(&self) -> String {
+        "Citrus Settings".into()
+    }
+    fn size(&self) -> egui::Vec2 {
+        egui::vec2(440.0, 720.0)
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui) -> Next {
         let before = settings::current();
         let mut s = before.clone();
-        egui::CentralPanel::default().show(ui, |ui| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.heading("Keys");
             ui.label("Hold a key while dragging a file to open its wheel.");
             egui::Grid::new("keys").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
@@ -23,12 +34,12 @@ pub fn show(ctx: &egui::Context, portal_keys: bool, hotkey: Option<Status>) -> b
                 modifier(ui, "Tools", &mut s.tools_modifier);
                 modifier(ui, "Actions", &mut s.actions_modifier);
             });
-            if portal_keys {
-                ui.label("On this desktop the keys are global shortcuts: these are the ones Citrus asks for, and the system's shortcut settings decide.");
+            if let Some(overlay) = &self.overlay {
+                wheel_keys(ui, overlay, &mut s.drop_bubble);
             } else if citrus_platform::session() == citrus_platform::Session::Wayland {
                 ui.checkbox(&mut s.drop_bubble, "Show the drop bubble (this desktop cannot show the wheel while dragging)");
             }
-            if let Some(status) = &hotkey {
+            if let Some(status) = &*self.hotkey.lock().unwrap() {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     ui.label("Open wheel from the keyboard");
@@ -116,8 +127,37 @@ pub fn show(ctx: &egui::Context, portal_keys: bool, hotkey: Option<Status>) -> b
                 citrus_core::helpers::rescan();
             }
         }
-    });
-    open
+        Next::Stay
+    }
+}
+
+/// The keys the desktop bound, which it (or the user, when it asked) has the last word on.
+fn wheel_keys(ui: &mut egui::Ui, overlay: &Handle, drop_bubble: &mut bool) {
+    match overlay.keys() {
+        Keys::Asking => {
+            ui.small("Waiting for the desktop to confirm the keys. It may be asking you to press them.");
+        }
+        Keys::Bound(bound) => {
+            ui.small("Citrus asks the desktop for the keys above; the desktop decides. In use now:");
+            for kind in WheelKind::ALL {
+                let keys = bound.iter().find(|(id, _)| id == kind.id()).map(|(_, keys)| keys.as_str()).filter(|k| !k.is_empty());
+                ui.small(format!("{}: {}", kind.title(), keys.unwrap_or("not set")));
+            }
+            if ui.button("Change keys…").clicked() && !overlay.change_keys() {
+                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("no-key-change"), true));
+            }
+            if ui.ctx().data(|d| d.get_temp(egui::Id::new("no-key-change")).unwrap_or(false)) {
+                ui.small(
+                    "The desktop's portal cannot ask for them again from here. Change them in the desktop's keyboard settings. On Tileception: \
+                     log out, remove Citrus from ~/.local/state/tileception/shortcuts.toml, and it asks again.",
+                );
+            }
+        }
+        Keys::Unavailable(why) => {
+            ui.small(format!("This desktop cannot open the wheel during a drag ({why})."));
+            ui.checkbox(drop_bubble, "Show the drop bubble: drop files on it to open the wheel");
+        }
+    }
 }
 
 fn changed(a: &Settings, b: &Settings) -> bool {
@@ -136,12 +176,12 @@ fn modifier(ui: &mut egui::Ui, label: &str, value: &mut Modifier) {
 
 fn name(m: Modifier) -> &'static str {
     match m {
-        Modifier::Shift => "⇧ Shift",
+        Modifier::Shift => "Shift",
         Modifier::Control => "Ctrl",
         Modifier::Alt => "Alt",
         Modifier::Meta => {
             if cfg!(windows) {
-                "⊞ Win"
+                "Win"
             } else {
                 "Super"
             }

@@ -23,6 +23,24 @@ struct Pending {
     keyboard: bool,
 }
 
+impl Pending {
+    /// Takes in a line `forward` sent.
+    fn read(&mut self, line: &str) {
+        let mut parts = line.trim_end_matches('\n').split('\t');
+        match parts.next() {
+            Some("wheel") => {
+                let id = parts.next();
+                self.kind = self.kind.or(WheelKind::ALL.into_iter().find(|k| Some(k.id()) == id));
+                self.files.extend(parts.filter(|s| !s.is_empty()).map(PathBuf::from));
+                self.first.get_or_insert_with(Instant::now);
+            }
+            Some("settings") => self.settings = true,
+            Some("keyboard") => self.keyboard = true,
+            _ => {}
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Instance {
     pending: Arc<Mutex<Pending>>,
@@ -82,19 +100,8 @@ impl Instance {
                 if BufReader::new(stream).read_line(&mut line).is_err() {
                     continue;
                 }
-                let mut parts = line.trim_end_matches('\n').split('\t');
                 let mut p = pending.lock().unwrap();
-                match parts.next() {
-                    Some("wheel") => {
-                        let kind = WheelKind::ALL.into_iter().find(|k| Some(k.id()) == parts.next());
-                        p.kind = p.kind.or(kind);
-                        p.files.extend(parts.filter(|s| !s.is_empty()).map(PathBuf::from));
-                        p.first.get_or_insert_with(Instant::now);
-                    }
-                    Some("settings") => p.settings = true,
-                    Some("keyboard") => p.keyboard = true,
-                    _ => {}
-                }
+                p.read(&line);
                 let wait = if p.keyboard { Duration::ZERO } else { GATHER };
                 drop(p);
                 ctx.request_repaint_after(wait);
@@ -119,5 +126,21 @@ impl Instance {
             return Some(Request::Wheel(taken.kind.unwrap_or(WheelKind::Convert), files));
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn requests_arrive_whole_and_gather_files() {
+        for kind in WheelKind::ALL {
+            let mut p = Pending::default();
+            p.read(&format!("wheel\t{}\t/tmp/a.png\t/tmp/b.png\n", kind.id()));
+            p.read(&format!("wheel\t{}\t/tmp/c.png\n", kind.id()));
+            assert_eq!(p.kind, Some(kind));
+            assert_eq!(p.files, ["/tmp/a.png", "/tmp/b.png", "/tmp/c.png"].map(PathBuf::from));
+        }
     }
 }

@@ -35,12 +35,7 @@ pub fn run(id: &str, files: &[PathBuf], progress: Progress) -> Result<()> {
         // Decoding and re-encoding writes none of the original's EXIF, GPS or XMP.
         "strip" => transform(" clean", &|i| i),
         "nobg" => each(files, progress, |file, p| {
-            let rembg = helpers::current().rembg.ok_or_else(|| crate::Error::new("Needs rembg"))?;
-            let tmp = output::TempDir::new()?;
-            let input = tmp.path().join("in.png");
-            load_image(file)?.save(&input)?;
-            let out = output::path_for(file, "png", " cutout");
-            helpers::run(&rembg, crate::args!["i", &input, &out])?;
+            remove_background(&load_image(file)?)?.save(output::path_for(file, "png", " cutout"))?;
             p(1.0);
             Ok(())
         }),
@@ -67,6 +62,16 @@ pub fn run(id: &str, files: &[PathBuf], progress: Progress) -> Result<()> {
     }
 }
 
+/// The subject on transparency, lifted off its background by rembg.
+pub fn remove_background(img: &DynamicImage) -> Result<DynamicImage> {
+    let rembg = helpers::current().rembg.ok_or_else(|| crate::Error::new("Removing backgrounds needs rembg (pip install rembg)."))?;
+    let tmp = output::TempDir::new()?;
+    let (input, out) = (tmp.path().join("in.png"), tmp.path().join("out.png"));
+    img.save(&input)?;
+    helpers::run(&rembg, crate::args!["i", &input, &out])?;
+    Ok(image::open(&out)?)
+}
+
 /// Crops to `(x, y, width, height)` in image pixels; called by the crop window.
 pub fn crop(file: &Path, rect: (u32, u32, u32, u32)) -> Result<PathBuf> {
     let img = load_image(file)?.crop_imm(rect.0, rect.1, rect.2.max(1), rect.3.max(1));
@@ -85,7 +90,7 @@ pub fn ocr(file: &Path) -> Result<String> {
 }
 
 /// Keeps the original format when Citrus can write it; SVG, HEIC and others become PNG.
-fn output_ext(file: &Path) -> String {
+pub(crate) fn output_ext(file: &Path) -> String {
     let ext = extension(file);
     match ext.as_str() {
         "jpg" | "jpeg" | "png" | "webp" | "tiff" | "tif" | "bmp" | "gif" => ext,

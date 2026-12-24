@@ -11,8 +11,8 @@ against either build (`scripts/conformance.py`).
 | `citrus-cli` | `citrus --list / --convert / --tool / --localsend-devices / --localsend-send`, headless. |
 | `citrus-localsend` | Sending to LocalSend apps (protocol v2), the stand-in for AirDrop. Interoperates with the macOS app. |
 | `citrus-platform` | Drag detection, the Actions wheel, the file manager menu, the global shortcut, launch at login. |
-| `citrus-wayland` | The wheel during a drag on Wayland: GlobalShortcuts portal, layer-shell overlay, CPU renderer. |
-| `citrus-app` | The tray app: the wheel window, the job toast, Settings, the drop bubble. |
+| `citrus-wayland` | The overlay on Wayland (wheel, toast, Float shelf): GlobalShortcuts portal, layer-shell, CPU renderer. |
+| `citrus-app` | The tray app: the wheel, the job toast, the Float shelf, the Crop, Trim and Background editors, Settings. |
 
 ## How the wheel opens
 
@@ -20,23 +20,26 @@ against either build (`scripts/conformance.py`).
 | --- | --- | --- |
 | Windows 10/11 | Hold **⇧ Shift** / **Ctrl** / **Alt** while dragging; the wheel appears under the cursor and you drop on a slice. No permissions or hooks are needed. | Explorer context menu › Citrus › Convert / Tools / Actions |
 | Linux, X11 | The same: the drag is read from the XDND selection. | Nautilus scripts › Citrus, Dolphin › Citrus |
-| Linux, Wayland | Other apps' drags are private on Wayland, so Citrus uses two standard pieces instead of watching: the **GlobalShortcuts portal** reports the wheel keys, and while one is held a transparent **layer-shell** overlay becomes the drop target under the pointer. The wheel appears where the drag is and you drop on a slice, as elsewhere. Works on Tileception, KDE Plasma, Hyprland, niri, COSMIC and Sway (with a portal backend that has GlobalShortcuts). Where either piece is missing (GNOME has no layer-shell), drop files on the **floating bubble** instead, holding a key to pick the wheel; then click a slice. Apps running under XWayland still work like X11. | The keyboard shortcut below, and the same file manager entries |
+| Linux, Wayland | Other apps' drags are private on Wayland, so Citrus uses two standard pieces instead of watching: the **GlobalShortcuts portal** reports the wheel keys, and while one is held a transparent **layer-shell** overlay becomes the drop target under the pointer. The wheel appears where the drag is and you drop on a slice, as elsewhere. Works on Tileception, KDE Plasma, Hyprland, niri, COSMIC and Sway (with a portal backend that has GlobalShortcuts). Where either piece is missing (GNOME has no layer-shell), drop files on the **floating bubble** instead; then click a slice, with Tab for the other wheels. Apps running under XWayland still work like X11. | The keyboard shortcut below, and the same file manager entries |
 
 ### Wayland details
 
+- **Nothing is a window** except Settings, the prompts and the editors, which are windows on macOS too. The wheel
+  (dropped on, clicked or driven by the keys), the LocalSend devices, the toast, the Float shelf and the bubble are
+  all on the overlay, so a tiling compositor does not tile or decorate them.
 - **Keys.** Citrus asks the portal for three shortcuts (Convert, Tools, Actions) and suggests the keys from
-  Settings. The desktop has the last word: KDE lists them under Shortcuts, Tileception asks you to press the
-  keys the first time. Not every desktop accepts a lone Shift, Ctrl or Alt as a global shortcut (Tileception
-  does not); pick a combination there.
-- **The wheel appears on the next pointer move** after the key goes down, because that is when the compositor
-  hands the drag to the new surface.
-- **Dropping elsewhere still works.** Once the wheel is up only its square takes the drag; move off it and the
-  overlay goes away, press the key again to bring the wheel back under the pointer.
+  Settings, which also shows what the desktop made of them. The desktop has the last word: KDE lists them under
+  Shortcuts, Tileception asks you to press the keys the first time. Not every desktop accepts a lone Shift, Ctrl or
+  Alt as a global shortcut (Tileception does not); pick a combination or a function key there.
+- **Press the key after the drag has started.** The wheel appears on the next pointer move, because that is when
+  the compositor hands the drag to the new surface.
+- **Dropping elsewhere still works.** Once the wheel is up only its square takes the drag. Move off it and it
+  stays for a moment (as long as the key is held), so you can come back; then it goes.
 - **Copies only.** Citrus accepts the drag as a copy, never a move, so the source keeps its files.
 - If the key is pressed with no drag under way, the overlay removes itself as soon as the pointer touches it.
 
-The pieces live in `citrus-wayland`: the portal client, the overlay, and a small CPU renderer that paints the
-same egui wheel into the overlay's buffer.
+The pieces live in `citrus-wayland`: the portal client, the overlay, its panels, and a small CPU renderer that
+paints the same egui interface into their buffers.
 
 ### From the keyboard (Linux)
 
@@ -90,11 +93,10 @@ Linux needs the X11 and xkbcommon development headers (`libxcb1-dev libxkbcommon
 
 ## Not there yet
 
-- The Crop, Trim and Add background editors, and the Float shelf, are greyed out. The PDF password prompt works.
+- The Float shelf on Windows and X11, where it is greyed out. Wayland desktops with layer-shell have it.
 - A global shortcut on Windows and on X11 without a portal; `citrus-app --keyboard` bound to a key covers it.
-- LocalSend receivers that ask for a PIN decline; there is no PIN prompt yet.
 - Office automation over COM on Windows (Word, Excel, PowerPoint) for higher-fidelity documents and slides; LibreOffice does it today.
 - Installers (MSIX/winget, AppImage/Flatpak) that bundle ffmpeg and the other helpers. The release workflow uploads plain archives.
-- This code has been built and unit-tested on macOS and cross-checked to compile for Windows and Linux; the drag
-  detection, tray, Explorer menu, Wayland overlay, bubble and portal shortcut have not yet been run on real Windows or Linux
-  desktops. The overlay's renderer and wheel are unit-tested; its Wayland and portal code is only compiled.
+- Tested for real on Tileception 0.34 (headless, with simulated input) and, more briefly, on X11 with Openbox. Other
+  Wayland desktops and Windows are only compiled and unit-tested: the drag detection, tray, Explorer menu and
+  portal shortcut have not been run there.

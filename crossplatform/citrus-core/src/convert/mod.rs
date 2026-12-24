@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub use self::image::{load_image, save_image, write_pdf as image_pdf};
-pub use media::ffmpeg;
+pub use media::{ffmpeg, probe_duration};
 pub use pdf::{page_texts, render_pages};
 
 pub trait Converter: Send + Sync {
