@@ -10,7 +10,7 @@ against either build (`scripts/conformance.py`).
 | `citrus-core` | File kinds, output naming, settings, every conversion and tool. Reads the catalog at build time. |
 | `citrus-cli` | `citrus --list / --convert / --tool / --localsend-devices / --localsend-send`, headless. |
 | `citrus-localsend` | Sending to LocalSend apps (protocol v2), the stand-in for AirDrop. Interoperates with the macOS app. |
-| `citrus-platform` | Drag detection, the Actions wheel, the file manager menu, launch at login. |
+| `citrus-platform` | Drag detection, the Actions wheel, the file manager menu, the global shortcut, launch at login. |
 | `citrus-wayland` | The wheel during a drag on Wayland: GlobalShortcuts portal, layer-shell overlay, CPU renderer. |
 | `citrus-app` | The tray app: the wheel window, the job toast, Settings, the drop bubble. |
 
@@ -20,7 +20,7 @@ against either build (`scripts/conformance.py`).
 | --- | --- | --- |
 | Windows 10/11 | Hold **⇧ Shift** / **Ctrl** / **Alt** while dragging; the wheel appears under the cursor and you drop on a slice. No permissions or hooks are needed. | Explorer context menu › Citrus › Convert / Tools / Actions |
 | Linux, X11 | The same: the drag is read from the XDND selection. | Nautilus scripts › Citrus, Dolphin › Citrus |
-| Linux, Wayland | Other apps' drags are private on Wayland, so Citrus uses two standard pieces instead of watching: the **GlobalShortcuts portal** reports the wheel keys, and while one is held a transparent **layer-shell** overlay becomes the drop target under the pointer. The wheel appears where the drag is and you drop on a slice, as elsewhere. Works on Tileception, KDE Plasma, Hyprland, niri, COSMIC and Sway (with a portal backend that has GlobalShortcuts). Where either piece is missing (GNOME has no layer-shell), drop files on the **floating bubble** instead, holding a key to pick the wheel; then click a slice. Apps running under XWayland still work like X11. | Same file manager entries |
+| Linux, Wayland | Other apps' drags are private on Wayland, so Citrus uses two standard pieces instead of watching: the **GlobalShortcuts portal** reports the wheel keys, and while one is held a transparent **layer-shell** overlay becomes the drop target under the pointer. The wheel appears where the drag is and you drop on a slice, as elsewhere. Works on Tileception, KDE Plasma, Hyprland, niri, COSMIC and Sway (with a portal backend that has GlobalShortcuts). Where either piece is missing (GNOME has no layer-shell), drop files on the **floating bubble** instead, holding a key to pick the wheel; then click a slice. Apps running under XWayland still work like X11. | The keyboard shortcut below, and the same file manager entries |
 
 ### Wayland details
 
@@ -37,6 +37,22 @@ against either build (`scripts/conformance.py`).
 
 The pieces live in `citrus-wayland`: the portal client, the overlay, and a small CPU renderer that paints the
 same egui wheel into the overlay's buffer.
+
+### From the keyboard (Linux)
+
+Copy files in the file manager (Ctrl+C) and press **Ctrl+Enter**: the Convert wheel opens with a slice
+highlighted, as it does on macOS for Finder's selection. Hold the Tools or Actions key to switch wheels,
+Tab and Shift+Tab cycle them, the arrow keys choose, Enter applies and Escape cancels. The key is chosen
+in Settings (Ctrl+Enter, Alt+Enter, Shift+Super+Enter or off).
+
+The shortcut is registered through the XDG GlobalShortcuts portal (KDE Plasma, GNOME 48 and later,
+Hyprland). The desktop asks once to confirm the key and can change it afterwards. Where there is no such
+portal (Sway, older GNOME, most X11 sessions), bind a key to `citrus-app --keyboard` in the desktop's
+keyboard settings; it does the same on every OS. Reading the clipboard uses `wl-paste` (wl-clipboard) on
+Wayland and `xclip` on X11.
+
+Linux file managers do not tell other apps what is selected, which is why the files are taken from the
+clipboard instead; and Wayland does not say where the cursor is, so there the wheel opens mid-screen.
 
 Keys can be changed in Settings. On Windows, Explorer also reads Shift/Ctrl/Alt to choose move, copy or
 link; Citrus is the drop target, so it always copies and never moves the original.
@@ -75,10 +91,10 @@ Linux needs the X11 and xkbcommon development headers (`libxcb1-dev libxkbcommon
 ## Not there yet
 
 - The Crop, Trim and Add background editors, and the Float shelf, are greyed out. The PDF password prompt works.
-- Keyboard mode (a global shortcut on the file manager's selection). The context menu entries cover the same need for now.
+- A global shortcut on Windows and on X11 without a portal; `citrus-app --keyboard` bound to a key covers it.
 - LocalSend receivers that ask for a PIN decline; there is no PIN prompt yet.
 - Office automation over COM on Windows (Word, Excel, PowerPoint) for higher-fidelity documents and slides; LibreOffice does it today.
 - Installers (MSIX/winget, AppImage/Flatpak) that bundle ffmpeg and the other helpers. The release workflow uploads plain archives.
 - This code has been built and unit-tested on macOS and cross-checked to compile for Windows and Linux; the drag
-  detection, tray, Explorer menu, Wayland overlay and bubble have not yet been run on real Windows or Linux
+  detection, tray, Explorer menu, Wayland overlay, bubble and portal shortcut have not yet been run on real Windows or Linux
   desktops. The overlay's renderer and wheel are unit-tested; its Wayland and portal code is only compiled.

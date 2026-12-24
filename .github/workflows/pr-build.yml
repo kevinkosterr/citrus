@@ -1,22 +1,31 @@
-name: PR build
+name: Build
 
-# Builds a pull request for macOS, Windows and Linux when the repository owner
-# comments "/build" on it; comments from anyone else are ignored. Artifacts live
-# for one day, and a new "/build" on the same pull request cancels the old run
-# and deletes its artifacts.
+# Builds macOS, Windows and Linux artifacts on demand, in two ways:
+#
+# - The repository owner comments "/build" on a pull request; comments from
+#   anyone else are ignored. This builds the pull request's head commit.
+# - Someone with write access starts it by hand (Actions > Build > Run workflow,
+#   or `gh workflow run pr-build.yml --ref <branch>`). This builds that branch.
+#
+# Artifacts live for one day, and a new build of the same pull request or branch
+# cancels the old run and deletes its artifacts.
 #
 # issue_comment workflows always run from the default branch, so changes to this
-# file only take effect once merged into main.
+# file only take effect for "/build" once merged into main. A manual run uses
+# the file from the branch it is started on.
 
 on:
   issue_comment:
     types: [created]
+  workflow_dispatch:
 
 # Every comment on the repository starts a run, so only real /build requests
 # share the per-PR group; anything else gets its own group and cannot cancel a build.
+# Manual runs share a group per branch.
 concurrency:
   group: >-
-    ${{ github.event.issue.pull_request && github.event.comment.user.login == github.repository_owner && startsWith(github.event.comment.body, '/build')
+    ${{ github.event_name == 'workflow_dispatch' && format('manual-build-{0}', github.ref)
+    || github.event.issue.pull_request && github.event.comment.user.login == github.repository_owner && startsWith(github.event.comment.body, '/build')
     && format('pr-build-{0}', github.event.issue.number) || format('pr-build-ignored-{0}', github.run_id) }}
   cancel-in-progress: true
 
@@ -25,11 +34,12 @@ permissions:
 
 jobs:
   prepare:
-    name: Find pull request
+    name: Find commit to build
     if: >-
-      github.event.issue.pull_request
+      github.event_name == 'workflow_dispatch'
+      || (github.event.issue.pull_request
       && github.event.comment.user.login == github.repository_owner
-      && startsWith(github.event.comment.body, '/build')
+      && startsWith(github.event.comment.body, '/build'))
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -37,32 +47,45 @@ jobs:
       issues: write
       pull-requests: write
     outputs:
-      pr: ${{ github.event.issue.number }}
-      sha: ${{ steps.pr.outputs.sha }}
+      # "pr-<number>" for a pull request, the branch name for a manual run.
+      tag: ${{ steps.target.outputs.tag }}
+      sha: ${{ steps.target.outputs.sha }}
     env:
       GH_TOKEN: ${{ github.token }}
       PR: ${{ github.event.issue.number }}
     steps:
       - name: Acknowledge the comment
+        if: github.event_name == 'issue_comment'
         run: |
           gh api -X POST "repos/$GITHUB_REPOSITORY/issues/comments/${{ github.event.comment.id }}/reactions" -f content=rocket >/dev/null
           gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" \
             --body "Building for macOS, Windows and Linux: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (artifacts are kept for 1 day)"
 
-      - name: Resolve the pull request's head commit
-        id: pr
+      - name: Resolve the commit to build
+        id: target
         run: |
-          sha="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)"
+          if [ "$GITHUB_EVENT_NAME" = "issue_comment" ]; then
+            sha="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)"
+            tag="pr-$PR"
+            echo "Building PR #$PR at \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+          else
+            sha="$GITHUB_SHA"
+            # Artifact names cannot contain slashes.
+            tag="$(printf '%s' "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-')"
+            echo "Building \`$GITHUB_REF_NAME\` at \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "Building PR #$PR at \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
-      - name: Delete artifacts from earlier builds of this PR
+      - name: Delete artifacts from earlier builds of this pull request or branch
+        env:
+          TAG: ${{ steps.target.outputs.tag }}
         run: |
           for suffix in macos windows-x64 linux-x64; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=citrus-pr-$PR-$suffix&per_page=100" \
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=citrus-$TAG-$suffix&per_page=100" \
               --jq ".artifacts[] | select(.workflow_run.id != $GITHUB_RUN_ID) | .id" |
             while read -r id; do
-              echo "Deleting artifact $id (citrus-pr-$PR-$suffix)"
+              echo "Deleting artifact $id (citrus-$TAG-$suffix)"
               gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
             done
           done
@@ -83,11 +106,11 @@ jobs:
       - run: sudo xcode-select -s /Applications/Xcode.app
       - run: scripts/bundle.sh release
       # Zipped so the executable bit and code signature survive the artifact upload.
-      - run: cd build && zip -qry "Citrus-pr-${{ needs.prepare.outputs.pr }}-macos.zip" Citrus.app
+      - run: cd build && zip -qry "Citrus-${{ needs.prepare.outputs.tag }}-macos.zip" Citrus.app
       - uses: actions/upload-artifact@v7
         with:
-          name: citrus-pr-${{ needs.prepare.outputs.pr }}-macos
-          path: macos/build/Citrus-pr-*-macos.zip
+          name: citrus-${{ needs.prepare.outputs.tag }}-macos
+          path: macos/build/Citrus-*-macos.zip
           retention-days: 1
 
   crossplatform:
@@ -116,15 +139,15 @@ jobs:
       - run: cargo build --release --bin citrus --bin citrus-app
       - name: Package
         run: |
-          dir="Citrus-pr-${{ needs.prepare.outputs.pr }}-${{ matrix.suffix }}"
+          dir="Citrus-${{ needs.prepare.outputs.tag }}-${{ matrix.suffix }}"
           mkdir -p "$dir"
           cp target/release/citrus${{ matrix.exe }} target/release/citrus-app${{ matrix.exe }} "$dir/"
           cp README.md "$dir/README.md"
           if [ "$RUNNER_OS" = "Windows" ]; then 7z a -bso0 "$dir.zip" "$dir"; else tar czf "$dir.tar.gz" "$dir"; fi
       - uses: actions/upload-artifact@v7
         with:
-          name: citrus-pr-${{ needs.prepare.outputs.pr }}-${{ matrix.suffix }}
+          name: citrus-${{ needs.prepare.outputs.tag }}-${{ matrix.suffix }}
           path: |
-            crossplatform/Citrus-pr-*.zip
-            crossplatform/Citrus-pr-*.tar.gz
+            crossplatform/Citrus-*.zip
+            crossplatform/Citrus-*.tar.gz
           retention-days: 1

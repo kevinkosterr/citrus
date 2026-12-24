@@ -2,6 +2,8 @@
 //!
 //!   citrus-app                         run in the tray
 //!   citrus-app --wheel <kind> <file>…  open a wheel on files (file manager menu entries call this)
+//!   citrus-app --keyboard              open the Convert wheel on the copied files, driven by the keys
+//!                                      (what the global shortcut does; bind a key to it where there is none)
 //!   citrus-app --demo <file> <kind> <snapshot.png>   render a wheel to a PNG and quit
 //!
 //! The headless commands (`--convert`, `--tool`, `--list`) are the `citrus` CLI.
@@ -43,10 +45,11 @@ fn backend() -> Option<eframe::EventLoopBuilderHook> {
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut options = app::Options { demo: None, wheel: None, listener: None };
+    let mut options = app::Options { demo: None, wheel: None, keyboard: false, listener: None };
     match args.first().map(String::as_str) {
         Some("--demo") if args.len() >= 4 => options.demo = Some((PathBuf::from(&args[1]), kind(&args[2]), PathBuf::from(&args[3]))),
         Some("--wheel") if args.len() >= 3 => options.wheel = Some((kind(&args[1]), args[2..].iter().map(PathBuf::from).collect())),
+        Some("--keyboard") => options.keyboard = true,
         Some("--background") | None => {}
         Some(other) => {
             eprintln!("Unknown option {other}. Use the `citrus` command for --convert, --tool and --list.");
@@ -55,18 +58,19 @@ fn main() -> eframe::Result {
     }
     // Hand the request to a Citrus that is already running.
     if options.demo.is_none() {
-        let claimed = match &options.wheel {
-            Some((k, files)) => instance::claim(Some(*k), files),
-            None => instance::claim(None, &[]),
+        let launch = match &options.wheel {
+            Some((k, files)) => instance::Launch::Wheel(*k, files),
+            None if options.keyboard => instance::Launch::Keyboard,
+            None => instance::Launch::Plain,
         };
-        let Some(listener) = claimed else { return Ok(()) };
+        let Some(listener) = instance::claim(&launch) else { return Ok(()) };
         options.listener = Some(listener);
         let _ = citrus_platform::shell::install();
     }
     if citrus_core::settings::current().launch_at_login && !citrus_platform::autostart::is_enabled() && options.demo.is_none() {
         let _ = citrus_platform::autostart::set(true);
     }
-    let visible = options.demo.is_some() || options.wheel.is_some() || citrus_platform::session() == citrus_platform::Session::Wayland;
+    let visible = options.demo.is_some() || options.wheel.is_some() || options.keyboard || citrus_platform::session() == citrus_platform::Session::Wayland;
     let viewport = egui::ViewportBuilder::default()
         .with_title("Citrus")
         .with_app_id("org.citrus_app.Citrus")
