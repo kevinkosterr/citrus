@@ -3,9 +3,10 @@
 use citrus_core::settings::{self, Modifier, OutputMode, Settings};
 use citrus_platform::hotkey::{self, Status};
 
-/// Draws the window; returns false once it was closed. `hotkey` is the global shortcut's state, where
-/// this desktop has one.
-pub fn show(ctx: &egui::Context, hotkey: Option<Status>) -> bool {
+/// Draws the window; returns false once it was closed. `portal_keys` is set where the wheel keys are
+/// global shortcuts (the Wayland overlay); `hotkey` is the keyboard shortcut's state, where this
+/// desktop has one.
+pub fn show(ctx: &egui::Context, portal_keys: bool, hotkey: Option<Status>) -> bool {
     let mut open = true;
     let builder = egui::ViewportBuilder::default().with_title("Citrus Settings").with_inner_size([440.0, 660.0]).with_resizable(false);
     ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("citrus-settings"), builder, |ui, _| {
@@ -22,8 +23,10 @@ pub fn show(ctx: &egui::Context, hotkey: Option<Status>) -> bool {
                 modifier(ui, "Tools", &mut s.tools_modifier);
                 modifier(ui, "Actions", &mut s.actions_modifier);
             });
-            if citrus_platform::session() == citrus_platform::Session::Wayland {
-                ui.checkbox(&mut s.drop_bubble, "Show the drop bubble (Wayland cannot show the wheel while dragging)");
+            if portal_keys {
+                ui.label("On this desktop the keys are global shortcuts: these are the ones Citrus asks for, and the system's shortcut settings decide.");
+            } else if citrus_platform::session() == citrus_platform::Session::Wayland {
+                ui.checkbox(&mut s.drop_bubble, "Show the drop bubble (this desktop cannot show the wheel while dragging)");
             }
             if let Some(status) = &hotkey {
                 ui.add_space(4.0);

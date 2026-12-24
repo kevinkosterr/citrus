@@ -860,6 +860,7 @@ dependencies = [
  "citrus-core",
  "citrus-localsend",
  "citrus-platform",
+ "citrus-wayland",
  "eframe",
  "egui",
  "egui-phosphor",
@@ -925,6 +926,16 @@ dependencies = [
  "trash",
  "windows",
  "x11rb 0.14.0",
+ "zbus",
+]
+
+[[package]]
+name = "citrus-wayland"
+version = "0.1.0"
+dependencies = [
+ "citrus-platform",
+ "egui",
+ "smithay-client-toolkit 0.20.0",
  "zbus",
 ]
 
