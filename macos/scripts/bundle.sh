@@ -4,7 +4,8 @@ set -euo pipefail
 CONFIG="${1:-release}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-swift build -c "$CONFIG" 2>&1 | grep -v "^\[" || true
+# A failed build must stop here (pipefail), or an old binary gets bundled.
+swift build -c "$CONFIG" 2>&1 | sed '/^\[/d'
 BIN="$(swift build -c "$CONFIG" --show-bin-path)/Citrus"
 [[ -x "$BIN" ]] || { echo "build failed"; exit 1; }
 APP="$ROOT/build/Citrus.app"

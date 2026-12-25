@@ -58,7 +58,7 @@ for local network access once. Set the name other devices see, and the port, in 
 
 ## Building
 
-Requires macOS 14 Sonoma or later and Xcode 15+. Citrus is a plain SwiftPM executable; there is
+Requires macOS 14 Sonoma or later and Xcode 16+. Citrus is a plain SwiftPM executable; there is
 no Xcode project. It lives in `macos/`, next to the Windows and Linux port in `crossplatform/`, and
 every command below runs from there. `scripts/bundle.sh` wraps the binary into an `.app` bundle.
 
