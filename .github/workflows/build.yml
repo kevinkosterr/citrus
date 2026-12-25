@@ -1,7 +1,7 @@
 name: Build packages
 
 # The one place that builds what people download: a zip for macOS and Windows, a tarball for Linux.
-# Called by the release workflow, by "/build" (pr-build.yml) and, for Windows and Linux only, by every
+# Called by the release workflow, by manual builds (manual-build.yml) and, for Windows and Linux only, by every
 # push to main (crossplatform.yml), which keeps the dependency caches warm for the other two.
 
 on:
@@ -78,8 +78,8 @@ jobs:
       - name: System packages (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxcb1-dev libxkbcommon-dev
-      # Nearly all of a cold build is dependencies. Only pushes to main save the cache: "/build" also runs
-      # on main's ref, and a pull request's code must not end up in a cache that releases are built from.
+      # Nearly all of a cold build is dependencies. Only pushes to main save the cache, because every
+      # branch and release can read that one, while a cache saved on a branch is of no use elsewhere.
       - name: Cache dependencies
         uses: Swatinem/rust-cache@v2
         with:

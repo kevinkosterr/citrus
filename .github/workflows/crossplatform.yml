@@ -65,7 +65,7 @@ jobs:
           cargo build --workspace --locked --bin citrus
           "$(command -v python3 || command -v python)" ../scripts/conformance.py --cli target/debug/citrus
 
-  # Proves that the release build works, and leaves its dependencies in the cache for /build and releases.
+  # Proves that the release build works, and leaves its dependencies in the cache for manual builds and releases.
   package:
     name: Package
     if: github.event_name == 'push'
