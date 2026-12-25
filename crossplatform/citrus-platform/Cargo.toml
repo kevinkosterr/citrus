@@ -7,7 +7,7 @@ repository.workspace = true
 
 [dependencies]
 arboard = "3.7.0"
-citrus-core = { version = "0.1.0", path = "../citrus-core" }
+citrus-core = { path = "../citrus-core" }
 trash = "5.2.9"
 
 [target."cfg(windows)".dependencies]

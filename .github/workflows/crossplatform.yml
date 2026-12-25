@@ -2,8 +2,18 @@ name: Windows and Linux
 
 on:
   pull_request:
+    paths: &paths
+      - crossplatform/**
+      - spec/**
+      - scripts/conformance.py
+      - .github/workflows/crossplatform.yml
+      - .github/workflows/build.yml
   push:
     branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
 
 concurrency:
   group: crossplatform-${{ github.ref }}
@@ -23,6 +33,8 @@ jobs:
         working-directory: crossplatform
     env:
       CITRUS_CONFIG: ${{ github.workspace }}/ci-settings.toml
+      # Full debug info makes linking slow and the cache several times larger; backtraces keep their lines.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v7
 
@@ -36,21 +48,29 @@ jobs:
         if: runner.os == 'Windows'
         run: choco install ffmpeg -y --no-progress
 
-      - name: Cache cargo
-        uses: actions/cache@v6
+      - name: Cache dependencies
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            crossplatform/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('crossplatform/Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-
+          workspaces: crossplatform
+          shared-key: test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Test
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
 
       - name: Conformance (spec/conformance)
         shell: bash
         run: |
-          cargo build -p citrus-cli
+          # --workspace, so that it reuses what the tests compiled instead of picking other features.
+          cargo build --workspace --locked --bin citrus
           "$(command -v python3 || command -v python)" ../scripts/conformance.py --cli target/debug/citrus
+
+  # Proves that the release build works, and leaves its dependencies in the cache for manual builds and releases.
+  package:
+    name: Package
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ github.sha }}
+      tag: main
+      macos: false

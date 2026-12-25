@@ -135,6 +135,14 @@ swift test --filter SubtitleTests
 The same suite runs in GitHub Actions on every pull request and on every push to `main`
 (see [.github/workflows/tests.yml](.github/workflows/tests.yml)).
 
+## Releases
+
+Releases are automated with [release-please](https://github.com/googleapis/release-please). It reads the
+[conventional commits](https://www.conventionalcommits.org) on `main` and keeps a release pull request open
+with the changelog and the next version. Merging that pull request tags the commit, builds the macOS,
+Windows and Linux packages and publishes them as a GitHub release
+(see [.github/workflows/release.yml](.github/workflows/release.yml)). All platforms share one version.
+
 ## AI disclaimer
 
 Citrus was fully developed with AI (Claude Code). I don't personally know Swift, I just vibe-coded this tool for fun. Features are tested by a human, but it may still contain mistakes. Back up important files before converting them, and please [open an issue](https://github.com/kevinkosterr/citrus/issues) if you find any bugs.

@@ -1,67 +1,59 @@
 name: Release
 
+# release-please keeps a "chore(main): release x.y.z" pull request open with the changelog and the version
+# bump, worked out from the conventional commits on main. Merging it tags the commit and drafts the GitHub
+# release; the jobs below build every platform, attach the files and only then publish it.
+#
+# If a build fails, the release stays a draft: re-run the failed jobs to finish it.
+
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  macos:
-    name: macOS app
-    runs-on: macos-latest
-    defaults:
-      run:
-        working-directory: macos
+  release-please:
+    name: release-please
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      sha: ${{ steps.release.outputs.sha }}
     steps:
-      - uses: actions/checkout@v7
-      - run: sudo xcode-select -s /Applications/Xcode.app
-      - run: scripts/bundle.sh release
-      - run: cd build && zip -qry "Citrus-${GITHUB_REF_NAME}-macos.zip" Citrus.app
-      - uses: actions/upload-artifact@v7
-        with:
-          name: macos
-          path: macos/build/Citrus-*-macos.zip
+      - uses: googleapis/release-please-action@v5
+        id: release
 
-  crossplatform:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        include:
-          - { name: Windows, os: windows-latest, suffix: windows-x64, exe: .exe }
-          - { name: Linux, os: ubuntu-24.04, suffix: linux-x64, exe: "" }
-    defaults:
-      run:
-        shell: bash
-        working-directory: crossplatform
-    steps:
-      - uses: actions/checkout@v7
-      - name: System packages (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libxcb1-dev libxkbcommon-dev
-      - run: cargo build --release --bin citrus --bin citrus-app
-      - name: Package
-        run: |
-          dir="Citrus-${GITHUB_REF_NAME}-${{ matrix.suffix }}"
-          mkdir -p "$dir"
-          cp target/release/citrus${{ matrix.exe }} target/release/citrus-app${{ matrix.exe }} "$dir/"
-          cp README.md "$dir/README.md"
-          if [ "$RUNNER_OS" = "Windows" ]; then 7z a -bso0 "$dir.zip" "$dir"; else tar czf "$dir.tar.gz" "$dir"; fi
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.suffix }}
-          path: crossplatform/Citrus-*
+  build:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ needs.release-please.outputs.sha }}
+      tag: ${{ needs.release-please.outputs.tag_name }}
+      # Long enough to re-run a failed job later without rebuilding the rest.
+      retention-days: 14
 
   publish:
-    needs: [macos, crossplatform]
+    name: Publish
+    needs: [release-please, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.release-please.outputs.tag_name }}
     steps:
       - uses: actions/download-artifact@v7
         with:
+          pattern: citrus-*
           path: dist
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes --draft
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - run: gh release upload "$TAG" dist/* --clobber
+      - run: gh release edit "$TAG" --draft=false --latest

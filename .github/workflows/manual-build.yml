@@ -1,0 +1,55 @@
+name: Build
+
+# Builds macOS, Windows and Linux artifacts of a branch on demand. Someone with write access starts it
+# by hand: Actions > Build > Run workflow, or `gh workflow run manual-build.yml --ref <branch>`.
+#
+# Artifacts live for one day, and a new build of the same branch cancels the old run and deletes its
+# artifacts. The build itself is in build.yml.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: manual-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    outputs:
+      tag: ${{ steps.name.outputs.tag }}
+    steps:
+      - name: Name the artifacts after the branch
+        id: name
+        run: |
+          # Artifact names cannot contain slashes.
+          tag="$(printf '%s' "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-')"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Building \`$GITHUB_REF_NAME\` at \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Delete artifacts from earlier builds of this branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.name.outputs.tag }}
+        run: |
+          for suffix in macos windows-x64 linux-x64; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=citrus-$TAG-$suffix&per_page=100" \
+              --jq ".artifacts[] | select(.workflow_run.id != $GITHUB_RUN_ID) | .id" |
+            while read -r id; do
+              echo "Deleting artifact $id (citrus-$TAG-$suffix)"
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+            done
+          done
+
+  build:
+    needs: prepare
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ github.sha }}
+      tag: ${{ needs.prepare.outputs.tag }}

@@ -6,10 +6,10 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-citrus-core = { version = "0.1.0", path = "../citrus-core" }
-citrus-localsend = { version = "0.1.0", path = "../citrus-localsend" }
-citrus-platform = { version = "0.1.0", path = "../citrus-platform" }
-citrus-wayland = { version = "0.1.0", path = "../citrus-wayland" }
+citrus-core = { path = "../citrus-core" }
+citrus-localsend = { path = "../citrus-localsend" }
+citrus-platform = { path = "../citrus-platform" }
+citrus-wayland = { path = "../citrus-wayland" }
 eframe = "0.36"
 egui = "0.36"
 egui-phosphor = "0.14.0"

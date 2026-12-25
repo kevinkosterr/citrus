@@ -1,0 +1,104 @@
+name: Build packages
+
+# The one place that builds what people download: a zip for macOS and Windows, a tarball for Linux.
+# Called by the release workflow, by manual builds (manual-build.yml) and, for Windows and Linux only, by every
+# push to main (crossplatform.yml), which keeps the dependency caches warm for the other two.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to build.
+        type: string
+        required: true
+      tag:
+        description: Goes into the file names, as in Citrus-<tag>-macos.zip.
+        type: string
+        required: true
+      macos:
+        description: Build the macOS app too.
+        type: boolean
+        default: true
+      retention-days:
+        description: How long the artifacts are kept.
+        type: number
+        default: 1
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS app
+    if: inputs.macos
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: macos
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - run: sudo xcode-select -s /Applications/Xcode.app
+      - run: scripts/bundle.sh release
+      # Zipped so the executable bit and code signature survive the artifact upload.
+      - run: cd build && zip -qry "Citrus-$TAG-macos.zip" Citrus.app
+      - uses: actions/upload-artifact@v7
+        with:
+          name: citrus-${{ inputs.tag }}-macos
+          path: macos/build/Citrus-*-macos.zip
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention-days }}
+
+  crossplatform:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, suffix: windows-x64, exe: .exe }
+          - { name: Linux, os: ubuntu-24.04, suffix: linux-x64, exe: "" }
+    defaults:
+      run:
+        shell: bash
+        working-directory: crossplatform
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: System packages (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxcb1-dev libxkbcommon-dev
+      # Nearly all of a cold build is dependencies. Only pushes to main save the cache, because every
+      # branch and release can read that one, while a cache saved on a branch is of no use elsewhere.
+      - name: Cache dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crossplatform
+          shared-key: release
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      - run: cargo build --release --locked --bin citrus --bin citrus-app
+      - name: Package
+        run: |
+          dir="Citrus-$TAG-${{ matrix.suffix }}"
+          mkdir -p "$dir"
+          cp target/release/citrus${{ matrix.exe }} target/release/citrus-app${{ matrix.exe }} "$dir/"
+          cp README.md "$dir/README.md"
+          if [ "$RUNNER_OS" = "Windows" ]; then 7z a -bso0 "$dir.zip" "$dir"; else tar czf "$dir.tar.gz" "$dir"; fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: citrus-${{ inputs.tag }}-${{ matrix.suffix }}
+          path: |
+            crossplatform/Citrus-*.zip
+            crossplatform/Citrus-*.tar.gz
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention-days }}
