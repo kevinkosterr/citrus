@@ -1,0 +1,19 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "package-name": "citrus",
+      "include-component-in-tag": false,
+      "initial-version": "0.1.0",
+      "bump-minor-pre-major": true,
+      "draft": true,
+      "force-tag-creation": true,
+      "extra-files": [
+        { "type": "generic", "path": "macos/Support/Info.plist" },
+        { "type": "toml", "path": "crossplatform/Cargo.toml", "jsonpath": "$.workspace.package.version" },
+        { "type": "toml", "path": "crossplatform/Cargo.lock", "jsonpath": "$.package[?(!@.source)].version" }
+      ]
+    }
+  }
+}

@@ -6,8 +6,8 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-citrus-core = { version = "0.1.0", path = "../citrus-core" }
-citrus-localsend = { version = "0.1.0", path = "../citrus-localsend" }
+citrus-core = { path = "../citrus-core" }
+citrus-localsend = { path = "../citrus-localsend" }
 
 [[bin]]
 name = "citrus"

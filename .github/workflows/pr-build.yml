@@ -12,7 +12,7 @@ name: Build
 #
 # issue_comment workflows always run from the default branch, so changes to this
 # file only take effect for "/build" once merged into main. A manual run uses
-# the file from the branch it is started on.
+# the file from the branch it is started on. The build itself is in build.yml.
 
 on:
   issue_comment:
@@ -90,64 +90,9 @@ jobs:
             done
           done
 
-  macos:
-    name: macOS app
+  build:
     needs: prepare
-    runs-on: macos-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: macos
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.prepare.outputs.sha }}
-          persist-credentials: false
-      - run: sudo xcode-select -s /Applications/Xcode.app
-      - run: scripts/bundle.sh release
-      # Zipped so the executable bit and code signature survive the artifact upload.
-      - run: cd build && zip -qry "Citrus-${{ needs.prepare.outputs.tag }}-macos.zip" Citrus.app
-      - uses: actions/upload-artifact@v7
-        with:
-          name: citrus-${{ needs.prepare.outputs.tag }}-macos
-          path: macos/build/Citrus-*-macos.zip
-          retention-days: 1
-
-  crossplatform:
-    name: ${{ matrix.name }}
-    needs: prepare
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: Windows, os: windows-latest, suffix: windows-x64, exe: .exe }
-          - { name: Linux, os: ubuntu-24.04, suffix: linux-x64, exe: "" }
-    defaults:
-      run:
-        shell: bash
-        working-directory: crossplatform
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.prepare.outputs.sha }}
-          persist-credentials: false
-      - name: System packages (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libxcb1-dev libxkbcommon-dev
-      - run: cargo build --release --bin citrus --bin citrus-app
-      - name: Package
-        run: |
-          dir="Citrus-${{ needs.prepare.outputs.tag }}-${{ matrix.suffix }}"
-          mkdir -p "$dir"
-          cp target/release/citrus${{ matrix.exe }} target/release/citrus-app${{ matrix.exe }} "$dir/"
-          cp README.md "$dir/README.md"
-          if [ "$RUNNER_OS" = "Windows" ]; then 7z a -bso0 "$dir.zip" "$dir"; else tar czf "$dir.tar.gz" "$dir"; fi
-      - uses: actions/upload-artifact@v7
-        with:
-          name: citrus-${{ needs.prepare.outputs.tag }}-${{ matrix.suffix }}
-          path: |
-            crossplatform/Citrus-*.zip
-            crossplatform/Citrus-*.tar.gz
-          retention-days: 1
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
+      tag: ${{ needs.prepare.outputs.tag }}

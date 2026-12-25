@@ -9,7 +9,7 @@ repository.workspace = true
 egui = "0.36"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-citrus-platform = { version = "0.1.0", path = "../citrus-platform" }
+citrus-platform = { path = "../citrus-platform" }
 # No xkbcommon: the overlay never takes the keyboard, the keys come from the portal.
 smithay-client-toolkit = { version = "0.20", default-features = false, features = ["calloop"] }
 zbus = "5"
